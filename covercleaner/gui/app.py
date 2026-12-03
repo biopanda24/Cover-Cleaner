@@ -486,12 +486,15 @@ class MainWindow(QMainWindow):
         sl.changed.connect(lambda v: self._set("output", "scale", float(v)))
         self._widgets[("output", "scale")] = sl
         lay.addWidget(sl)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Bit depth"))
-        self.bits = QComboBox(); self.bits.addItems(["8", "16"])
-        self.bits.setCurrentIndex(1 if self.settings.bits == 16 else 0)
-        row.addWidget(self.bits); row.addStretch(1)
-        lay.addLayout(row)
+        self.out_summary = QLabel()
+        self.out_summary.setWordWrap(True)
+        self.out_summary.setToolTip("Save, Save all and Auto-restore all write each of these "
+                                    "(Options > Output)")
+        lay.addWidget(self.out_summary)
+        b = QPushButton("Edit outputs…")
+        b.clicked.connect(self.open_options)
+        lay.addWidget(b)
+        self._update_out_summary()
         col.addWidget(box)
         col.addStretch(1)
 
@@ -1450,44 +1453,91 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Still processing - try again in a moment.")
             return
         st = self.settings
-        base = st.output_path(self.path)
+        outs = st.enabled_outputs()
+        if not outs:
+            QMessageBox.information(self, APP_NAME, "No outputs are switched on "
+                                    "(Options > Output).")
+            return
+        if len(outs) > 1:                         # a save workflow: write every output
+            taken: set = set()
+            dsts = [(o, st.output_path(self.path, o, taken=taken)) for o in outs]
+            lines, ok = _cli._write_outputs(self.result, self.params, dsts, st)
+            self.report.setPlainText("\n".join([f"Saved {os.path.basename(self.path)}:"]
+                                                + lines))
+            names = ", ".join(os.path.join(os.path.basename(os.path.dirname(d)),
+                                           os.path.basename(d)) for _, d in dsts)
+            self.statusBar().showMessage(("Saved: " if ok else "Some outputs FAILED (see the "
+                                          "report): ") + names)
+            if not ok:
+                QMessageBox.warning(self, APP_NAME, "\n".join(l for l in lines if "FAILED" in l))
+            return
+        out = outs[0]
+        base = st.output_path(self.path, out)
         created = self._prepare_dir(os.path.dirname(base))
         filters = {"png": "PNG (*.png)", "tif": "TIFF (*.tif)", "jpg": "JPEG (*.jpg)"}
-        order = [st.format] + [k for k in filters if k != st.format]
+        order = [out.format] + [k for k in filters if k != out.format]
         path, _ = QFileDialog.getSaveFileName(self, "Save result", base,
                                               ";;".join(filters[k] for k in order))
         self._drop_if_unused(os.path.dirname(base), created, os.path.dirname(path) if path else "")
         if not path:
             return
         try:
-            w, h = save_image(path, self.result, int(self.bits.currentText()), st.jpeg_quality,
-                              st.long_edge)
+            w, h = save_image(path, self.result, out.bits, out.jpeg_quality, out.long_edge)
             if st.save_params:
                 with open(os.path.splitext(path)[0] + ".json", "w", encoding="utf8") as fh:
                     fh.write(self.params.to_json())
             shrunk = w != self.result.shape[1]
             self.statusBar().showMessage(f"Saved {path}" + (
-                f" ({w} x {h}: long edge limited to {st.long_edge} px)" if shrunk else ""))
+                f" ({w} x {h}: long edge limited to {out.long_edge} px)" if shrunk else ""))
         except Exception as exc:
             QMessageBox.critical(self, APP_NAME, str(exc))
+
+    def _update_out_summary(self):
+        outs = self.settings.enabled_outputs()
+        if not outs:
+            self.out_summary.setText("Save: no outputs switched on.")
+            return
+        lines = [f"{i}. {o.folder_label()}: {o.describe()}" for i, o in enumerate(outs, 1)]
+        self.out_summary.setText("Saves to:\n" + "\n".join(lines))
+
+    def _choose_destination(self, title: str, detail: str = "") -> tuple[bool, str | None]:
+        """Confirm where Save all / Auto-restore all write: (go ahead, base folder).
+        The base folder (Choose folder...) takes the place of "next to the scans"."""
+        outs = self.settings.enabled_outputs()
+        if not outs:
+            QMessageBox.information(self, APP_NAME, "No outputs are switched on "
+                                    "(Options > Output).")
+            return False, None
+        box = QMessageBox(self)
+        box.setWindowTitle(APP_NAME)
+        box.setText(f"<b>{title}</b>")
+        lines = [f"{i}. {o.folder_label()}: {o.describe()}" for i, o in enumerate(outs, 1)]
+        box.setInformativeText((detail + "\n\n" if detail else "") + "Each scan is saved to:\n"
+                               + "\n".join(lines))
+        b_save = box.addButton("Save", QMessageBox.AcceptRole)
+        b_folder = box.addButton("Choose folder…", QMessageBox.ActionRole)
+        box.addButton(QMessageBox.Cancel)
+        box.setDefaultButton(b_save)
+        box.exec()
+        clicked = box.clickedButton()
+        if clicked is b_save:
+            return True, None
+        if clicked is b_folder:
+            d = QFileDialog.getExistingDirectory(self, "Save into folder (named output folders "
+                                                 "are made inside it)", self.folder)
+            return (True, d) if d else (False, None)
+        return False, None
 
     def batch_dialog(self):
         files = self._list_paths()
         if not files or self.busy:
             return
-        start = self.settings.save_dir or os.path.join(self.folder, "restored")
-        created = self._prepare_dir(start)
-        out = QFileDialog.getExistingDirectory(self, "Folder for the restored images", start)
-        if out:
-            src_dirs = {os.path.normcase(os.path.dirname(f)) for f in files}
-            if os.path.normcase(os.path.abspath(out)) in src_dirs:
-                out = os.path.join(out, "restored")   # never overwrite the scans
-        self._drop_if_unused(start, created, out)
-        if not out:
+        go, out = self._choose_destination(f"Auto-restore {len(files)} scans",
+                                           "Auto runs on every scan, then it is saved.")
+        if not go:
             return
         st = _settings.AppSettings.from_dict(self.settings.to_dict())
         st.pipeline = self._mode()                # what the toolbar shows now
-        st.bits = int(self.bits.currentText())
         self.busy = True
 
         def work(progress):
@@ -1507,7 +1557,7 @@ class MainWindow(QMainWindow):
             self._long_job = None
             self.progress.hide()
             self.report.setPlainText("\n".join(log))
-            self.statusBar().showMessage(f"Batch finished: results in {out}")
+            self.statusBar().showMessage("Batch finished: " + (log[-1] if log else ""))
 
         self._run_job(work, done, "Batch…")
 
@@ -1628,15 +1678,9 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, APP_NAME, "Please wait until the current processing "
                                     "has finished, then Save all.")
             return
-        start = self.settings.save_dir or os.path.join(self.folder, "restored")
-        created = self._prepare_dir(start)
-        out = QFileDialog.getExistingDirectory(self, "Save all into folder", start)
-        if out:
-            src_dirs = {os.path.normcase(os.path.dirname(f)) for f in files}
-            if os.path.normcase(os.path.abspath(out)) in src_dirs:
-                out = os.path.join(out, "restored")   # never overwrite the scans
-        self._drop_if_unused(start, created, out)
-        if not out:
+        if not self.settings.enabled_outputs():
+            QMessageBox.information(self, APP_NAME, "No outputs are switched on "
+                                    "(Options > Output).")
             return
         # what each file is now: a finished result, settings to render, or nothing yet
         self._wait_for_spills()
@@ -1676,12 +1720,12 @@ class MainWindow(QMainWindow):
             parts.append(f"{render} rendered from your settings")
         if fresh:
             parts.append(f"{fresh} not processed yet - Auto first")
-        if QMessageBox.question(self, APP_NAME, f"Save {len(files)} scans into\n{out}?\n\n"
-                                + "; ".join(parts) + ".") != QMessageBox.Yes:
+        go, out = self._choose_destination(f"Save all: {len(files)} scans",
+                                           "; ".join(parts).capitalize() + ".")
+        if not go:
             return
         st = _settings.AppSettings.from_dict(self.settings.to_dict())
         st.pipeline = self._mode()
-        st.bits = int(self.bits.currentText())
         dsts = _cli.plan_outputs(files, st, out, output_is_dir=True)
         opts = dict(settings=st.to_dict(), analyze_only=False)
         tasks = [(p, dsts[p], opts, jobs_for[p]) for p in files]
@@ -1711,7 +1755,8 @@ class MainWindow(QMainWindow):
                 _cli.run_pool(_cli.save_one, tasks, n_jobs, on_result, kill=self._kill)
             except Exception as exc:                    # report it; the cleanup below still runs
                 log.append(f"Save all stopped: {type(exc).__name__}: {exc}")
-            log.append(f"Saved {count[0] - count[1]} of {len(tasks)} scans into {out}"
+            log.append(f"Saved {count[0] - count[1]} of {len(tasks)} scans"
+                       + (f" into {out}" if out else "")
                        + (f"; {count[1]} failed." if count[1] else "."))
             return log
 
@@ -1881,8 +1926,7 @@ class MainWindow(QMainWindow):
         _ml.set_use_gpu(new.use_gpu)
         if new.pipeline != old.pipeline:
             self.mode_combo.setCurrentIndex(1 if new.mode(_ml.available()) == "ml" else 0)
-        if new.bits != old.bits:
-            self.bits.setCurrentIndex(1 if new.bits == 16 else 0)
+        self._update_out_summary()
         self.statusBar().showMessage("Options saved. Auto uses them from the next run.")
 
 

@@ -6,13 +6,13 @@ import os
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox,
                                QDoubleSpinBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
-                               QLineEdit, QPushButton, QSpinBox, QTabWidget, QTextBrowser,
-                               QVBoxLayout, QWidget)
+                               QLineEdit, QListWidget, QListWidgetItem, QPushButton, QSpinBox,
+                               QTabWidget, QTextBrowser, QVBoxLayout, QWidget)
 
 from .. import __version__
 from .. import ml as _ml
 from .. import ocr as _ocr
-from ..settings import AppSettings, AutoRules, settings_path
+from ..settings import AppSettings, AutoRules, OutputSpec, settings_path
 
 APP_NAME = "Cover Cleaner"
 CREDITS = "Biopanda"
@@ -46,45 +46,28 @@ class OptionsDialog(QDialog):
 
         # ---- Output ------------------------------------------------------
         f = _form(tabs, "Output")
+        f.addRow(_note("Save, Save all and Auto-restore all write every ticked output, in "
+                       "this order, from the same result - e.g. a full-size PNG and a "
+                       "smaller JPEG for the web."))
+        self._outputs = [OutputSpec.from_dict(vars(o)) for o in self._s.outputs]
+        self.out_list = QListWidget()
+        self.out_list.setMinimumHeight(110)
+        self.out_list.itemDoubleClicked.connect(lambda _it: self._edit_output())
+        f.addRow(self.out_list)
         row = QHBoxLayout()
-        self.save_dir = QLineEdit(self._s.save_dir)
-        self.save_dir.setPlaceholderText("a 'restored' folder next to the scans")
-        browse = QPushButton("Browse…")
-        browse.clicked.connect(self._browse)
-        clear = QPushButton("Next to scans")
-        clear.setToolTip("Save into a 'restored' folder next to each scan")
-        clear.clicked.connect(lambda: self.save_dir.setText(""))
-        row.addWidget(self.save_dir, 1)
-        row.addWidget(browse)
-        row.addWidget(clear)
-        f.addRow("Default save location", row)
-        self.format = QComboBox()
-        self.format.addItems(["PNG", "TIFF", "JPEG"])
-        self.format.setCurrentIndex(("png", "tif", "jpg").index(self._s.format))
-        f.addRow("Format", self.format)
-        self.bits = QComboBox()
-        self.bits.addItems(["8-bit", "16-bit"])
-        self.bits.setCurrentIndex(1 if self._s.bits == 16 else 0)
-        self.bits.setToolTip("16-bit is kept for PNG and TIFF; JPEG is always 8-bit.")
-        f.addRow("Bit depth", self.bits)
-        self.jpeg_q = QSpinBox()
-        self.jpeg_q.setRange(50, 100)
-        self.jpeg_q.setValue(self._s.jpeg_quality)
-        f.addRow("JPEG quality", self.jpeg_q)
-        out_form = f
-        # JPEG quality only matters for JPEG; bit depth only for PNG and TIFF
-        def format_changed(i):
-            jpeg = i == 2
-            out_form.setRowVisible(self.jpeg_q, jpeg)
-            self.bits.setEnabled(not jpeg)
-            self.bits.setToolTip("JPEG is always 8-bit." if jpeg else
-                                 "16-bit is kept for PNG and TIFF.")
-
-        self.format.currentIndexChanged.connect(format_changed)
-        format_changed(self.format.currentIndex())
-        self.suffix = QLineEdit(self._s.suffix)
-        self.suffix.setPlaceholderText("none, e.g. _clean")
-        f.addRow("File name suffix", self.suffix)
+        for text, slot, tip in (("Add…", self._add_output, "Another output"),
+                                ("Edit…", self._edit_output, "Change the selected output"),
+                                ("Duplicate", self._duplicate_output, "Copy the selected output"),
+                                ("Remove", self._remove_output, "Remove the selected output"),
+                                ("↑", lambda: self._move_output(-1), "Earlier"),
+                                ("↓", lambda: self._move_output(1), "Later")):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(slot)
+            row.addWidget(b)
+        row.addStretch(1)
+        f.addRow(row)
+        self._fill_outputs()
         self.overwrite = QCheckBox("Overwrite existing files")
         self.overwrite.setChecked(self._s.overwrite)
         self.overwrite.setToolTip("Otherwise a number is added: 'name (2).png'.")
@@ -99,28 +82,10 @@ class OptionsDialog(QDialog):
         self.scale.setSingleStep(0.05)
         self.scale.setDecimals(2)
         self.scale.setValue(self._s.scale)
-        self.scale.setToolTip("Resize factor for results of Auto; 0.5 turns a 600 dpi scan "
-                              "into 300 dpi.")
-        f.addRow("Output scale", self.scale)
-        row = QHBoxLayout()
-        self.long_on = QCheckBox("Limit the long edge to")
-        self.long_edge = QSpinBox()
-        self.long_edge.setRange(100, 50000)
-        self.long_edge.setSingleStep(100)
-        self.long_edge.setSuffix(" px")
-        self.long_edge.setValue(self._s.long_edge or 3000)
-        self.long_on.setChecked(self._s.long_edge > 0)
-        self.long_edge.setEnabled(self.long_on.isChecked())
-        self.long_on.toggled.connect(self.long_edge.setEnabled)
-        tip = ("When saving (Save, Save all, Auto-restore all), a result whose longer side "
-               "is bigger than this is shrunk to it, keeping its proportions (high-quality "
-               "antialiased Lanczos). Smaller results are never enlarged.")
-        self.long_on.setToolTip(tip)
-        self.long_edge.setToolTip(tip)
-        row.addWidget(self.long_on)
-        row.addWidget(self.long_edge)
-        row.addStretch(1)
-        f.addRow("Long edge", row)
+        self.scale.setToolTip("Resize factor Auto sets for results (the Resize slider); 0.5 "
+                              "turns a 600 dpi scan into 300 dpi. Per output, use its long "
+                              "edge instead.")
+        f.addRow("Output scale (Auto)", self.scale)
 
         # ---- Processing --------------------------------------------------
         f = _form(tabs, "Processing")
@@ -241,11 +206,63 @@ class OptionsDialog(QDialog):
         for path in getattr(_ocr, "model_paths", lambda: [])():
             f.addRow(os.path.basename(path), QLabel(status(path)))
 
-    def _browse(self):
-        d = QFileDialog.getExistingDirectory(self, "Default save location",
-                                             self.save_dir.text() or os.getcwd())
-        if d:
-            self.save_dir.setText(d)
+    # ---- outputs list ------------------------------------------------------
+    def _fill_outputs(self, select: int | None = None):
+        self.out_list.clear()
+        for o in self._outputs:
+            it = QListWidgetItem(f"{o.folder_label()}  -  {o.describe()}")
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if o.enabled else Qt.Unchecked)
+            self.out_list.addItem(it)
+        if self._outputs:
+            self.out_list.setCurrentRow(min(select if select is not None else 0,
+                                            len(self._outputs) - 1))
+
+    def _sync_enabled(self):
+        for i, o in enumerate(self._outputs):
+            o.enabled = self.out_list.item(i).checkState() == Qt.Checked
+
+    def _add_output(self):
+        self._sync_enabled()
+        dlg = OutputDialog(OutputSpec(folder="restored", format="png"), self)
+        if dlg.exec():
+            self._outputs.append(dlg.result_output())
+            self._fill_outputs(len(self._outputs) - 1)
+
+    def _edit_output(self):
+        i = self.out_list.currentRow()
+        if i < 0:
+            return
+        self._sync_enabled()
+        dlg = OutputDialog(self._outputs[i], self)
+        if dlg.exec():
+            self._outputs[i] = dlg.result_output()
+            self._fill_outputs(i)
+
+    def _duplicate_output(self):
+        i = self.out_list.currentRow()
+        if i < 0:
+            return
+        self._sync_enabled()
+        self._outputs.insert(i + 1, OutputSpec.from_dict(vars(self._outputs[i])))
+        self._fill_outputs(i + 1)
+
+    def _remove_output(self):
+        i = self.out_list.currentRow()
+        if i < 0 or len(self._outputs) <= 1:
+            return                                  # keep at least one
+        self._sync_enabled()
+        del self._outputs[i]
+        self._fill_outputs(i)
+
+    def _move_output(self, step: int):
+        i = self.out_list.currentRow()
+        j = i + step
+        if i < 0 or not 0 <= j < len(self._outputs):
+            return
+        self._sync_enabled()
+        self._outputs[i], self._outputs[j] = self._outputs[j], self._outputs[i]
+        self._fill_outputs(j)
 
     def _browse_scratch(self):
         d = QFileDialog.getExistingDirectory(self, "Scratch folder",
@@ -256,16 +273,11 @@ class OptionsDialog(QDialog):
     def _defaults(self):
         d = AppSettings()
         self.scratch.setText(d.scratch_dir)
-        self.save_dir.setText(d.save_dir)
-        self.format.setCurrentIndex(("png", "tif", "jpg").index(d.format))
-        self.bits.setCurrentIndex(1 if d.bits == 16 else 0)
-        self.jpeg_q.setValue(d.jpeg_quality)
-        self.suffix.setText(d.suffix)
+        self._outputs = list(d.outputs)
+        self._fill_outputs()
         self.overwrite.setChecked(d.overwrite)
         self.save_params.setChecked(d.save_params)
         self.scale.setValue(d.scale)
-        self.long_on.setChecked(d.long_edge > 0)
-        self.long_edge.setValue(d.long_edge or 3000)
         self.pipeline.setCurrentIndex(("auto", "ml", "traditional").index(d.pipeline))
         self.gpu.setChecked(d.use_gpu)
         self.jobs.setValue(d.jobs)
@@ -278,15 +290,11 @@ class OptionsDialog(QDialog):
 
     def result_settings(self) -> AppSettings:
         s = AppSettings()
-        s.save_dir = self.save_dir.text().strip()
-        s.format = ("png", "tif", "jpg")[self.format.currentIndex()]
-        s.bits = 16 if self.bits.currentIndex() == 1 else 8
-        s.jpeg_quality = self.jpeg_q.value()
-        s.suffix = self.suffix.text().strip()
+        self._sync_enabled()
+        s.outputs = [OutputSpec.from_dict(vars(o)) for o in self._outputs]
         s.overwrite = self.overwrite.isChecked()
         s.save_params = self.save_params.isChecked()
         s.scale = float(self.scale.value())
-        s.long_edge = self.long_edge.value() if self.long_on.isChecked() else 0
         s.pipeline = ("auto", "ml", "traditional")[self.pipeline.currentIndex()]
         s.use_gpu = self.gpu.isChecked()
         s.jobs = self.jobs.value()
@@ -300,6 +308,87 @@ class OptionsDialog(QDialog):
                             strip_crop=self.r_strip.isChecked(),
                             staples=self.r_staples.isChecked())
         return s
+
+
+class OutputDialog(QDialog):
+    """Edit one output: folder, format, bit depth, JPEG quality, long edge, suffix."""
+
+    def __init__(self, out: OutputSpec, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle("Output")
+        self.setMinimumWidth(520)
+        self._enabled = out.enabled
+        f = QFormLayout(self)
+        row = QHBoxLayout()
+        self.folder = QLineEdit(out.folder)
+        self.folder.setPlaceholderText("restored")
+        b = QPushButton("Browse…")
+        b.clicked.connect(self._browse)
+        row.addWidget(self.folder, 1)
+        row.addWidget(b)
+        f.addRow("Folder", row)
+        f.addRow("", _note("A name (e.g. restored_web) is a folder next to each scan; a full "
+                           "path is that folder; empty is 'restored' next to each scan."))
+        self.format = QComboBox()
+        self.format.addItems(["PNG", "TIFF", "JPEG"])
+        self.format.setCurrentIndex(("png", "tif", "jpg").index(out.format))
+        f.addRow("Format", self.format)
+        self.bits = QComboBox()
+        self.bits.addItems(["8-bit", "16-bit"])
+        self.bits.setCurrentIndex(1 if out.bits == 16 else 0)
+        f.addRow("Bit depth", self.bits)
+        self.jpeg_q = QSpinBox()
+        self.jpeg_q.setRange(50, 100)
+        self.jpeg_q.setValue(out.jpeg_quality)
+        f.addRow("JPEG quality", self.jpeg_q)
+
+        def format_changed(i):
+            jpeg = i == 2
+            f.setRowVisible(self.jpeg_q, jpeg)
+            self.bits.setEnabled(not jpeg)
+            self.bits.setToolTip("JPEG is always 8-bit." if jpeg else
+                                 "16-bit is kept for PNG and TIFF.")
+        self.format.currentIndexChanged.connect(format_changed)
+        format_changed(self.format.currentIndex())
+        row = QHBoxLayout()
+        self.long_on = QCheckBox("Limit the long edge to")
+        self.long_edge = QSpinBox()
+        self.long_edge.setRange(100, 50000)
+        self.long_edge.setSingleStep(100)
+        self.long_edge.setSuffix(" px")
+        self.long_edge.setValue(out.long_edge or 2000)
+        self.long_on.setChecked(out.long_edge > 0)
+        self.long_edge.setEnabled(self.long_on.isChecked())
+        self.long_on.toggled.connect(self.long_edge.setEnabled)
+        tip = ("A result whose longer side is bigger than this is shrunk to it, keeping its "
+               "proportions (high-quality antialiased Lanczos). Smaller results are never "
+               "enlarged.")
+        self.long_on.setToolTip(tip)
+        self.long_edge.setToolTip(tip)
+        row.addWidget(self.long_on)
+        row.addWidget(self.long_edge)
+        row.addStretch(1)
+        f.addRow("Size", row)
+        self.suffix = QLineEdit(out.suffix)
+        self.suffix.setPlaceholderText("none, e.g. _web")
+        f.addRow("File name suffix", self.suffix)
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        f.addRow(buttons)
+
+    def _browse(self):
+        d = QFileDialog.getExistingDirectory(self, "Output folder", self.folder.text() or os.getcwd())
+        if d:
+            self.folder.setText(d)
+
+    def result_output(self) -> OutputSpec:
+        return OutputSpec(enabled=self._enabled, folder=self.folder.text().strip(),
+                          format=("png", "tif", "jpg")[self.format.currentIndex()],
+                          bits=16 if self.bits.currentIndex() == 1 else 8,
+                          jpeg_quality=self.jpeg_q.value(),
+                          long_edge=self.long_edge.value() if self.long_on.isChecked() else 0,
+                          suffix=self.suffix.text().strip()).clean()
 
 
 def about_label() -> QLabel:

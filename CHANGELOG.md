@@ -3,6 +3,26 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.12.0 - 2026-12-03
+
+- **Save workflows:** *Options > Output* now holds a list of outputs, each
+  with its own folder, format, bit depth, JPEG quality, long edge and file
+  name suffix. Save, Save all and Auto-restore all write every ticked
+  output in turn, from the same result - e.g. a full-size 16-bit PNG in
+  `restored_full` and a 95% JPEG with a 2000 px long edge in
+  `restored_web` - so settings no longer need switching between saves. A
+  folder name means that folder next to each scan; a full path, that
+  folder. Existing options become the first output.
+- Save all and Auto-restore all show where each output goes; *Choose
+  folder...* puts the output folders inside another folder for one run.
+  Save with one output still asks for the file name; with several it writes
+  them all.
+- The side panel shows where Save writes (*Edit outputs...*) instead of a
+  bit depth that overrode the options.
+- Command line: without `--format`/`--bits`/`--long-edge`/`--suffix`, `auto`
+  writes the outputs from Options; with them, one output with those
+  settings. `-o` is the folder that takes the place of "next to the scans".
+
 ## 0.11.1 - 2026-12-03
 
 Fixes from a code review:

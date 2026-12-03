@@ -452,10 +452,12 @@ def test_settings_roundtrip_and_output_names(tmp_path, monkeypatch):
     monkeypatch.setenv("COVERCLEANER_SETTINGS", str(tmp_path / "s.json"))
     s = settings.load()
     assert not s.flat_cleaner                        # Experimental: off by default
-    s.format, s.suffix, s.save_dir, s.rules.staples = "jpg", "_clean", str(tmp_path), False
+    s.outputs = [settings.OutputSpec(folder=str(tmp_path), format="jpg", suffix="_clean")]
+    s.rules.staples = False
     settings.save(s)
     t = settings.load()
-    assert (t.format, t.suffix, t.rules.staples) == ("jpg", "_clean", False)
+    o = t.outputs[0]
+    assert (o.format, o.suffix, o.folder, t.rules.staples) == ("jpg", "_clean", str(tmp_path), False)
     first = t.output_path(str(tmp_path / "scan.png"))
     # the scan's own folder is never used: results go into 'restored' there
     assert first == os.path.join(str(tmp_path), "restored", "scan_clean.jpg")
@@ -493,13 +495,15 @@ def test_batch_outputs_unique_and_never_over_scans(tmp_path):
     st = AppSettings()
     st.overwrite = True
     outs = plan_outputs(files, st, str(tmp_path / "out"))
-    assert len({os.path.normcase(p) for p in outs.values()}) == 3          # no collisions
-    st.save_dir = str(a)                                                     # the scans' folder
+    dsts = [d for f in files for _, d in outs[f]]
+    assert len({os.path.normcase(p) for p in dsts}) == 3                    # no collisions
+    st.outputs[0].folder = str(a)                                            # the scans' folder
     outs = plan_outputs([files[0]], st)
-    assert os.path.dirname(outs[files[0]]) == os.path.join(str(a), "restored")
+    assert os.path.dirname(outs[files[0]][0][1]) == os.path.join(str(a), "restored")
+    st.outputs[0].folder = ""
     dotted = tmp_path / "Covers v1.2"
     outs = plan_outputs([files[0]], st, str(dotted))                         # a folder, not a file
-    assert os.path.dirname(outs[files[0]]) == str(dotted)
+    assert os.path.dirname(outs[files[0]][0][1]) == str(dotted)
     with pytest.raises(ValueError):
         plan_outputs([files[0]], st, files[0])                               # the scan itself
 
@@ -517,4 +521,8 @@ def test_settings_survive_bad_values():
     from covercleaner.settings import AppSettings
     s = AppSettings.from_dict({"jobs": None, "scale": "abc", "overwrite": "false",
                                "save_dir": None, "rules": {"staples": "off"}})
-    assert (s.jobs, s.scale, s.overwrite, s.save_dir, s.rules.staples) == (0, 1.0, False, "", False)
+    assert (s.jobs, s.scale, s.overwrite, s.outputs[0].folder, s.rules.staples) ==         (0, 1.0, False, "", False)
+    s = AppSettings.from_dict({"outputs": [{"format": "bmp", "bits": "x", "jpeg_quality": 500,
+                                            "long_edge": -3}, "junk"]})
+    o = s.outputs[0]
+    assert len(s.outputs) == 1 and (o.format, o.bits, o.jpeg_quality, o.long_edge) ==         ("png", 8, 100, 0)

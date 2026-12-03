@@ -89,8 +89,27 @@ def _resized(result, saved_width: int) -> str:
         f", shrunk from {result.shape[1]} x {result.shape[0]}"
 
 
-def _auto_one(path: str, dst: str | None, opts: dict) -> tuple[str, bool]:
-    """Analyse and restore one scan into `dst`. Returns (report text, ok)."""
+def _write_outputs(result, params, dsts, st) -> tuple[list[str], bool]:
+    """Write `result` to every (output, file) in `dsts`; report lines and ok.
+    One output failing (e.g. a folder that cannot be written) does not stop
+    the others."""
+    lines, ok = [], True
+    for out, dst in dsts:
+        try:
+            w, h = save_image(dst, result, out.bits, out.jpeg_quality, out.long_edge)
+            if st.save_params and params is not None:
+                with open(os.path.splitext(dst)[0] + ".json", "w", encoding="utf8") as fh:
+                    fh.write(params.to_json())
+            lines.append(f"   -> {dst}  ({w} x {h}{_resized(result, w)})")
+        except Exception as exc:
+            lines.append(f"   FAILED -> {dst}: {exc}")
+            ok = False
+    return lines, ok
+
+
+def _auto_one(path: str, dsts: list | None, opts: dict) -> tuple[str, bool]:
+    """Analyse and restore one scan into the outputs `dsts` [(OutputSpec, file)].
+    Returns (report text, ok)."""
     from . import settings as _settings
     t0 = time.time()
     st = _settings.AppSettings.from_dict(opts["settings"])
@@ -103,16 +122,13 @@ def _auto_one(path: str, dst: str | None, opts: dict) -> tuple[str, bool]:
                                      dpi=st.dpi_for(read_dpi(path)), flat_cleaner=st.flat_cleaner,
                                      rules=st.rules, scale=st.scale)
         lines += ["   " + line for line in report]
-        if opts.get("analyze_only") or not dst:
+        if opts.get("analyze_only") or not dsts:
             return "\n".join(lines), True
         result = pipe.run(params)
-        w, h = save_image(dst, result, st.bits, st.jpeg_quality, st.long_edge)
-        if st.save_params:
-            with open(os.path.splitext(dst)[0] + ".json", "w", encoding="utf8") as fh:
-                fh.write(params.to_json())
-        lines.append(f"   -> {dst}  ({w} x {h}{_resized(result, w)}, "
-                     f"{time.time() - t0:.1f}s)")
-        return "\n".join(lines), True
+        out_lines, ok = _write_outputs(result, params, dsts, st)
+        lines += out_lines
+        lines.append(f"   ({time.time() - t0:.1f}s)")
+        return "\n".join(lines), ok
     except Exception as exc:  # keep going with the rest of the batch
         lines.append(f"   FAILED: {exc}")
         return "\n".join(lines), False
@@ -141,14 +157,14 @@ def process_one(path: str, result_file: str, opts: dict) -> dict:
         return dict(path=path, ok=False, error=f"{type(exc).__name__}: {exc}")
 
 
-def save_one(path: str, dst: str, opts: dict, job: dict) -> tuple[str, bool]:
+def save_one(path: str, dsts: list, opts: dict, job: dict) -> tuple[str, bool]:
     """Save one scan as it is in the editor: its result from the scratch folder,
     or its settings (and painted masks) rendered, or - never processed - Auto."""
     from . import scratch
     from . import settings as _settings
     from .params import Params
     if not job.get("result_file") and not job.get("params"):
-        return _auto_one(path, dst, opts)
+        return _auto_one(path, dsts, opts)
     st = _settings.AppSettings.from_dict(opts["settings"])
     ml.set_use_gpu(st.use_gpu)
     t0 = time.time()
@@ -166,12 +182,8 @@ def save_one(path: str, dst: str, opts: dict, job: dict) -> tuple[str, bool]:
                 pipe.protect_mask = cv2.imdecode(np.frombuffer(masks[1], np.uint8), cv2.IMREAD_UNCHANGED)
                 pipe.masks_changed()
             result, how = pipe.run(params), "rendered from your settings"
-        w, h = save_image(dst, result, st.bits, st.jpeg_quality, st.long_edge)
-        if st.save_params and params is not None:
-            with open(os.path.splitext(dst)[0] + ".json", "w", encoding="utf8") as fh:
-                fh.write(params.to_json())
-        return (f"== {path}\n   -> {dst}  ({w} x {h}{_resized(result, w)}, {how}, "
-                f"{time.time() - t0:.1f}s)"), True
+        out_lines, ok = _write_outputs(result, params, dsts, st)
+        return "\n".join([f"== {path}  ({how}, {time.time() - t0:.1f}s)"] + out_lines), ok
     except Exception as exc:
         return f"== {path}\n   FAILED: {exc}", False
 
@@ -281,19 +293,31 @@ def run_pool(fn, tasks: list[tuple], jobs: int, on_result, stop=None, kill=None)
 
 def plan_outputs(files: list[str], st, output: str | None = None,
                  output_is_dir: bool = False) -> dict:
-    """Output file for each scan, all different and none over an original.
+    """The files each scan is saved to: {scan: [(OutputSpec, file), ...]}, one
+    per enabled output, all different and none over an original.
 
-    `output` is a folder - or, for a single scan on the command line, a file
-    name when it ends in an image extension and is not an existing folder.
+    `output` is a folder that takes the place of "next to the scans" (named
+    output folders are made inside it) - or, for a single scan on the command
+    line, a file name when it ends in an image extension and is not a folder.
     """
+    import dataclasses
+    outs = st.enabled_outputs()
     if (output and len(files) == 1 and not output_is_dir and not os.path.isdir(output)
             and os.path.splitext(output)[1].lower() in IMAGE_EXTS):
         dst = os.path.abspath(output)
         if os.path.normcase(dst) == os.path.normcase(os.path.abspath(files[0])):
             raise ValueError(f"refusing to overwrite the scan itself: {dst}")
-        return {files[0]: dst}
+        ext = os.path.splitext(dst)[1].lower().lstrip(".")
+        fmt = {"jpeg": "jpg", "tiff": "tif"}.get(ext, ext)
+        out = dataclasses.replace(outs[0] if outs else _default_output(), format=fmt).clean()
+        return {files[0]: [(out, dst)]}
     taken: set = set()
-    return {f: st.output_path(f, output, taken) for f in files}
+    return {f: [(o, st.output_path(f, o, output, taken)) for o in outs] for f in files}
+
+
+def _default_output():
+    from .settings import OutputSpec
+    return OutputSpec()
 
 
 def run_batch(files: list[str], st, output: str | None = None, analyze_only: bool = False,
@@ -303,6 +327,9 @@ def run_batch(files: list[str], st, output: str | None = None, analyze_only: boo
     `progress(done, total)` the count."""
     ml.set_use_gpu(st.use_gpu)
     opts = dict(settings=st.to_dict(), analyze_only=analyze_only)
+    if not analyze_only and not st.enabled_outputs():
+        emit("No outputs are switched on (Options > Output): nothing to save.")
+        return len(files)
     dsts = {} if analyze_only else plan_outputs(files, st, output, output_is_dir)
     mode = st.mode(ml.available())
     use_gpu = mode == "ml" and ml.gpu_usable()
@@ -348,8 +375,11 @@ def main(argv: list[str] | None = None) -> int:
                        description="Defaults come from Options (the editor's Settings > "
                                    "Options...); these flags override them for this run.")
     a.add_argument("inputs", nargs="+", help="image files, folders or wildcards")
-    a.add_argument("-o", "--output", help="output folder (or file for a single input)")
-    a.add_argument("--format", default=None, choices=["png", "tif", "jpg"])
+    a.add_argument("-o", "--output", help="folder in place of 'next to the scans' for the "
+                                         "outputs (or a file for a single input)")
+    a.add_argument("--format", default=None, choices=["png", "tif", "jpg"],
+                   help="with --bits/--long-edge/--suffix: save one output with these "
+                        "instead of the outputs set in Options")
     a.add_argument("--bits", type=int, default=None, choices=[8, 16])
     a.add_argument("--scale", type=float, default=None, help="resize factor for the result")
     a.add_argument("--long-edge", type=int, default=None, metavar="PX",
@@ -400,9 +430,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     from . import settings as _settings
     st = _settings.load()
-    for name, attr in (("format", "format"), ("bits", "bits"), ("scale", "scale"),
-                       ("long_edge", "long_edge"),
-                       ("suffix", "suffix"), ("save_params", "save_params"),
+    one = {k: getattr(args, k) for k in ("format", "bits", "long_edge", "suffix")
+           if getattr(args, k) is not None}
+    if one:                     # one output with these settings for this run
+        import dataclasses
+        base_out = (st.enabled_outputs() or [_default_output()])[0]
+        st.outputs = [dataclasses.replace(base_out, enabled=True, **one).clean()]
+    for name, attr in (("scale", "scale"), ("save_params", "save_params"),
                        ("pipeline", "pipeline"), ("gpu", "use_gpu"), ("flat", "flat_cleaner"),
                        ("dpi", "fallback_dpi"), ("jobs", "jobs")):
         val = getattr(args, name)

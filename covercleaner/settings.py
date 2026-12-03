@@ -24,17 +24,80 @@ class AutoRules:
 
 
 @dataclass
-class AppSettings:
-    # output
-    save_dir: str = ""            # "" = a 'restored' folder next to the scans
+class OutputSpec:
+    """One output that Save, Save all and Auto-restore all write. Several can
+    be set up (e.g. full-size PNG and a smaller JPEG); each save writes every
+    enabled one, from the same result."""
+    enabled: bool = True
+    # "" = a 'restored' folder next to the scans; a name (e.g. "restored_web") =
+    # that folder next to the scans; a full path = that folder.
+    folder: str = ""
     format: str = "png"
     bits: int = 8
     jpeg_quality: int = 95
-    suffix: str = ""              # added to the file name, e.g. "_clean"
+    long_edge: int = 0            # shrink to this long side in px; 0 = full size
+    suffix: str = ""              # added to the file name, e.g. "_web"
+
+    @classmethod
+    def from_dict(cls, d) -> "OutputSpec":
+        o = cls()
+        if isinstance(d, dict):
+            for f in fields(cls):
+                if d.get(f.name) is not None:
+                    v = _coerce(d[f.name], getattr(o, f.name))
+                    if v is not None:
+                        setattr(o, f.name, v)
+        return o.clean()
+
+    def clean(self) -> "OutputSpec":
+        self.format = self.format.lower() if self.format.lower() in FORMATS else "png"
+        self.bits = 16 if self.bits == 16 and self.format != "jpg" else 8
+        self.jpeg_quality = int(min(100, max(1, self.jpeg_quality)))
+        self.long_edge = max(0, int(self.long_edge))
+        self.folder = self.folder.strip()
+        return self
+
+    def is_path(self) -> bool:
+        """A full path, as opposed to a folder name next to the scans."""
+        f = self.folder
+        return bool(f) and (os.path.isabs(f) or os.sep in f or (os.altsep or "/") in f
+                            or (len(f) > 1 and f[1] == ":"))
+
+    def resolve_folder(self, src: str, base: str | None = None) -> str:
+        """The folder for the result of `src`. `base` (a folder chosen for one
+        Save all) takes the place of "next to the scans" for named folders."""
+        scan_dir = os.path.dirname(os.path.abspath(src))
+        if self.is_path():
+            folder = os.path.abspath(os.path.expanduser(self.folder))
+        elif self.folder:
+            folder = os.path.join(os.path.abspath(base) if base else scan_dir, self.folder)
+        else:
+            folder = os.path.abspath(base) if base else os.path.join(scan_dir, "restored")
+        if os.path.normcase(folder) == os.path.normcase(scan_dir):
+            folder = os.path.join(folder, "restored")      # never among the originals
+        return folder
+
+    def folder_label(self) -> str:
+        if self.is_path():
+            return self.folder
+        return f"{self.folder or 'restored'} (next to the scans)"
+
+    def describe(self) -> str:
+        parts = [{"png": "PNG", "tif": "TIFF", "jpg": "JPEG"}[self.format]]
+        parts.append(f"quality {self.jpeg_quality}" if self.format == "jpg" else f"{self.bits}-bit")
+        parts.append(f"long edge {self.long_edge} px" if self.long_edge else "full size")
+        if self.suffix:
+            parts.append(f"name + '{self.suffix}'")
+        return ", ".join(parts)
+
+
+@dataclass
+class AppSettings:
+    # output: the outputs every save writes, in order
+    outputs: list = field(default_factory=lambda: [OutputSpec()])
     overwrite: bool = False       # otherwise "name (2).png" etc.
     save_params: bool = True      # write the chosen settings (.json) next to each result
-    scale: float = 1.0            # resize factor for saved results
-    long_edge: int = 0            # when saving, shrink to this long side in px; 0 = off
+    scale: float = 1.0            # resize factor Auto sets for results
     # processing
     pipeline: str = "auto"        # auto = ML when the model is installed
     use_gpu: bool = True
@@ -61,26 +124,28 @@ class AppSettings:
             return stored
         return self.fallback_dpi if self.fallback_dpi and self.fallback_dpi > 0 else None
 
-    def output_path(self, src: str, folder: str | None = None, taken: set | None = None) -> str:
-        """Where the result of `src` is saved under these options.
+    def enabled_outputs(self) -> list:
+        return [o for o in self.outputs if o.enabled]
+
+    def output_path(self, src: str, out: "OutputSpec | None" = None, base: str | None = None,
+                    taken: set | None = None) -> str:
+        """Where output `out` (default: the first enabled one) of `src` is saved.
 
         Never in the scan's own folder (a 'restored' folder inside it is used
         instead), so an original can never be overwritten.  `taken` collects
         the names already given out in this batch: two scans with the same
-        name (a.png and a.tif, or front.png from two folders) get different
-        files even when they are written at the same time.
+        name (a.png and a.tif, or front.png from two folders), or two outputs
+        writing to one folder, get different files even when written at once.
         """
-        folder = os.path.abspath(folder or self.save_dir or
-                                 os.path.join(os.path.dirname(os.path.abspath(src)), "restored"))
-        if os.path.normcase(folder) == os.path.normcase(os.path.dirname(os.path.abspath(src))):
-            folder = os.path.join(folder, "restored")
-        base = os.path.splitext(os.path.basename(src))[0] + self.suffix
+        out = out or (self.enabled_outputs() or [OutputSpec()])[0]
+        folder = out.resolve_folder(src, base)
+        stem = os.path.splitext(os.path.basename(src))[0] + out.suffix
         taken = taken if taken is not None else set()
-        path = os.path.join(folder, f"{base}.{self.format}")
+        path = os.path.join(folder, f"{stem}.{out.format}")
         k = 2
         while (os.path.normcase(path) in taken
                or (not self.overwrite and os.path.exists(path))):
-            path = os.path.join(folder, f"{base} ({k}).{self.format}")
+            path = os.path.join(folder, f"{stem} ({k}).{out.format}")
             k += 1
         taken.add(os.path.normcase(path))
         return path
@@ -99,6 +164,11 @@ class AppSettings:
         for f in fields(cls):
             if f.name not in d or d[f.name] is None:
                 continue
+            if f.name == "outputs":
+                if isinstance(d["outputs"], list):
+                    s.outputs = [OutputSpec.from_dict(o) for o in d["outputs"]
+                                 if isinstance(o, dict)] or [OutputSpec()]
+                continue
             if f.name == "rules":
                 r = AutoRules()
                 if isinstance(d["rules"], dict):
@@ -111,12 +181,13 @@ class AppSettings:
             v = _coerce(d[f.name], getattr(s, f.name))
             if v is not None:
                 setattr(s, f.name, v)
-        if s.format not in FORMATS:
-            s.format = "png"
+        if "outputs" not in d:                    # settings from before 0.12: one output
+            s.outputs = [OutputSpec.from_dict({
+                "folder": d.get("save_dir", ""), "format": d.get("format", "png"),
+                "bits": d.get("bits", 8), "jpeg_quality": d.get("jpeg_quality", 95),
+                "long_edge": d.get("long_edge", 0), "suffix": d.get("suffix", "")})]
         if s.pipeline not in PIPELINES:
             s.pipeline = "auto"
-        s.bits = 16 if s.bits == 16 else 8
-        s.jpeg_quality = int(min(100, max(1, s.jpeg_quality)))
         s.scale = float(min(4.0, max(0.05, s.scale)))
         s.jobs = max(0, s.jobs)
         s.fallback_dpi = max(0.0, s.fallback_dpi)

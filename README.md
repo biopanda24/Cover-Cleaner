@@ -191,15 +191,26 @@ command line, whose flags override them for one run (`--format`, `--bits`,
 `--scale`, `--long-edge`, `--suffix`, `--[no-]save-params`, `--pipeline`, `--[no-]gpu`,
 `--[no-]flat`, `--dpi`, `-j`).
 
-* **Output:** default save location (a `restored` folder next to the
-  scans unless set; results are never written into a scans folder itself), format, bit depth, JPEG quality, file name suffix,
-  overwrite or number new files (`name (2).png`), save the chosen settings
-  (.json) with each result, output scale, and **long edge**: when saving
-  (Save, Save all, Auto-restore all), a result whose longer side is bigger
-  than the given number of pixels is shrunk to it, keeping its proportions.
-  Results are never enlarged. It uses antialiased Lanczos resampling, which
-  measured best of the usual resizers: it keeps the most fine detail while
-  stopping finer patterns (print dots) from turning into moire.
+* **Output:** a list of **outputs**. Save, Save all and Auto-restore all
+  write every ticked one, in order, from the same result - for example a
+  full-size 16-bit PNG in `restored_full` and a 95% JPEG with a 2000 px
+  long edge in `restored_web`. Each output has:
+  - a **folder**: a name is a folder next to each scan, a full path is that
+    folder, empty is `restored` next to each scan (results are never
+    written into a scans folder itself);
+  - format, bit depth, JPEG quality and a file name suffix;
+  - an optional **long edge**: a result whose longer side is bigger is
+    shrunk to it, keeping its proportions (never enlarged), with
+    antialiased Lanczos resampling - in measurements it kept the most fine
+    detail while stopping finer patterns (print dots) turning into moire.
+
+  Also: overwrite or number new files (`name (2).png`), save the chosen
+  settings (.json) with each result, and the output scale Auto sets. The
+  editor's side panel shows where Save writes. Save all and Auto-restore
+  all show the outputs first; *Choose folder...* puts the named output
+  folders inside another folder for that run. On the command line,
+  `--format`/`--bits`/`--long-edge`/`--suffix` save one output with those
+  settings instead, and `-o` takes the place of "next to the scans".
 * **Processing:** scratch folder (see *Working through a list*).
 * **Processing:** default pipeline (automatic / ML / Traditional), use the
   GPU for ML inpainting, scans processed at once (automatic or a number),
@@ -320,7 +331,9 @@ where a mistake would damage the picture:
    the list. You can keep working meanwhile; *Stop processing* stops it.
 3. Go down the list and fine-tune whatever needs it.
 4. **Save all…** saves every scan as it is now: ready results as they are,
-   edited scans with your changes, scans not processed yet after Auto.
+   edited scans with your changes, scans not processed yet after Auto -
+   to every output set up in *Options > Output* (e.g. a full-size PNG and
+   a JPEG for the web in one go).
 
 *Auto-restore all…* is the one-step alternative: Auto on every scan and
 save, without the review in between.
