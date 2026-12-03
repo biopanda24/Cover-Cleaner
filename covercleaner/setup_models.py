@@ -136,28 +136,35 @@ def _installer_cmd() -> list[str]:
     return [sys.executable, "-m", "pip", "install"]
 
 
-def setup_gpu() -> bool:
+GPU_INSTALLED, GPU_SKIPPED, GPU_FAILED = "installed", "skipped", "failed"
+EXIT_GPU_SKIPPED = 3          # setup_models --gpu: no NVIDIA GPU / platform without CUDA
+
+
+def setup_gpu() -> str:
+    """Install GPU support; returns GPU_INSTALLED, GPU_SKIPPED or GPU_FAILED.
+    (The installers record GPU support only when it was really installed, so
+    updates do not download the CUDA packages for machines without the GPU.)"""
     if not gpu_platform():
         print("  GPU support: not available on this platform (ML runs on the CPU).")
-        return True
+        return GPU_SKIPPED
     if not has_nvidia_gpu():
         print("  GPU support: no NVIDIA GPU found (nvidia-smi); skipped. ML runs on the CPU.")
-        return True
+        return GPU_SKIPPED
     print("  Installing NVIDIA GPU support (onnxruntime-gpu, CUDA and cuDNN; about 1.5 GB)…")
     r = subprocess.run(_installer_cmd() + gpu_requirements())
     if r.returncode != 0:
         print("  FAILED to install the GPU packages; ML will run on the CPU.")
-        return False
+        return GPU_FAILED
     from . import ml
     if not ml.available():
         print("  GPU packages installed; the GPU model copy is made when the LaMa model is present.")
-        return True
+        return GPU_INSTALLED
     print("  Preparing the GPU copy of the LaMa model…")
     if ml.prepare_gpu_model():
         print("  GPU support ready.")
-        return True
-    print("  Could not prepare the GPU model copy; it is retried on first use.")
-    return False
+    else:
+        print("  Could not prepare the GPU model copy yet; it is retried on first use.")
+    return GPU_INSTALLED
 
 
 def main(argv=None) -> int:
@@ -171,13 +178,17 @@ def main(argv=None) -> int:
         ap.print_help()
         return 0
     ok = True
+    gpu = None
     if a.models:
         print("ML models:")
         ok &= setup_models(a.force)
     if a.gpu:
         print("GPU:")
-        ok &= setup_gpu()
-    return 0 if ok else 1
+        gpu = setup_gpu()
+        ok &= gpu != GPU_FAILED
+    if not ok:
+        return 1
+    return EXIT_GPU_SKIPPED if gpu == GPU_SKIPPED else 0
 
 
 if __name__ == "__main__":

@@ -299,3 +299,21 @@ def test_helper_clears_leftover_environments(tmp_path, monkeypatch):
     _simulate(monkeypatch, have="3.10.6")
     assert update_helper.main(_helper_args(root, new, py, uv)) == 0
     assert not (root / "venv.old").exists()
+
+
+def test_helper_skips_gpu_packages_that_are_not_installed(tmp_path, monkeypatch):
+    """Older installers recorded GPU support on machines without an NVIDIA GPU."""
+    root, new, py, uv = _layout_with_venv(tmp_path, new_python="3.10.6")
+    (new / "requirements-gpu.lock").write_text("")
+    (root / "install.json").write_text(json.dumps({"version": "0.1.0", "gpu": True}))
+    monkeypatch.setattr(update_helper, "_has_gpu_packages", lambda python: False)
+    cmds = _simulate(monkeypatch, have="3.10.6")
+    assert update_helper.main(_helper_args(root, new, py, uv) + ["--gpu"]) == 0
+    assert not any("requirements-gpu.lock" in " ".join(c) for c in cmds)
+    assert json.loads((root / "install.json").read_text())["gpu"] is False
+
+
+def test_setup_models_reports_a_skipped_gpu(monkeypatch):
+    from covercleaner import setup_models
+    monkeypatch.setattr(setup_models, "gpu_platform", lambda: False)
+    assert setup_models.main(["--gpu"]) == setup_models.EXIT_GPU_SKIPPED

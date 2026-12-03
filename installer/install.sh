@@ -59,7 +59,7 @@ if [ "$UNINSTALL" = 1 ]; then
   say "Removing $APP_NAME from $DIR"
   rm -rf "$DIR/app" "$DIR/app.old" "$DIR/venv" "$DIR/venv.new" "$DIR/venv.old" "$DIR/python" \
          "$DIR/bin" "$DIR/update" "$DIR/install.json" \
-         "$DIR/cover-cleaner" "$DIR/uninstall.sh" "$DIR"/*.log
+         "$DIR/cover-cleaner" "$DIR/uninstall.sh" "$DIR/.installer.run" "$DIR"/*.log
   rmdir "$DIR" 2>/dev/null || true
   if [ "$OS_KIND" = "macos" ]; then
     rm -rf "$APP_BUNDLE"
@@ -137,7 +137,12 @@ fi
 export PYTHONPATH="$DIR/app"
 export COVERCLEANER_UV="$UV"
 if [ "$MODELS" = 1 ]; then "$PY" -m covercleaner.setup_models --models || say "Some models could not be downloaded; run setup again later."; fi
-if [ "$GPU" = 1 ]; then "$PY" -m covercleaner.setup_models --gpu || say "GPU setup failed; ML will run on the CPU."; fi
+if [ "$GPU" = 1 ]; then          # recorded only when GPU support was really installed
+  if "$PY" -m covercleaner.setup_models --gpu; then :; else
+    rc=$?; GPU=0
+    if [ "$rc" != 3 ]; then say "GPU setup failed; ML will run on the CPU."; fi
+  fi
+fi
 
 "$PY" - "$DIR/install.json" "$VERSION" "$MODELS" "$GPU" "$PYTHON_VERSION" "$UV_VERSION" <<'PYEOF'
 import json, sys
@@ -154,7 +159,14 @@ export PYTHONPATH="$DIR/app"
 exec "$PY" -m covercleaner gui "\$@"
 EOF
 chmod +x "$DIR/cover-cleaner"
-cp "$0" "$DIR/uninstall.sh" 2>/dev/null || true
+# The uninstaller is this script with the install folder filled in (so a --dir
+# install is removed from the right place).
+cp "$0" "$DIR/.installer.run" 2>/dev/null || true
+cat > "$DIR/uninstall.sh" <<EOF
+#!/usr/bin/env bash
+# Removes Cover Cleaner from $DIR
+exec bash "$DIR/.installer.run" --uninstall --dir "$DIR" "\$@"
+EOF
 chmod +x "$DIR/uninstall.sh" 2>/dev/null || true
 
 launcher_paths
@@ -209,6 +221,6 @@ EOF
   fi
   say "Installed. Start 'Cover Cleaner' from your applications menu, or run: cover-cleaner"
 fi
-say "To uninstall: bash \"$DIR/uninstall.sh\" --uninstall"
+say "To uninstall: bash \"$DIR/uninstall.sh\""
 exit 0
 __PAYLOAD_BELOW__

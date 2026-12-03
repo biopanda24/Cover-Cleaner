@@ -328,8 +328,10 @@ save, without the review in between.
 While Cover Cleaner is open, the results of the scans in the list are kept
 in a **scratch folder** (about 50-100 MB per scan), so going back to any scan
 or *Save all* never processes it again. It is emptied when the program
-closes. It is in the system's temporary folder unless you pick another one
-in *Options > Processing > Scratch folder*, e.g. on a drive with more space.
+closes. It is a `CoverCleaner-scratch` folder in your own temporary folder
+(on Linux `~/.cache/covercleaner/scratch`), or inside the folder you pick in
+*Options > Processing > Scratch folder*, e.g. on a drive with more space;
+only Cover Cleaner's own session folders in it are ever deleted.
 
 ## Layout
 

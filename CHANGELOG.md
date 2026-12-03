@@ -3,6 +3,44 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.11.1 - 2026-12-03
+
+Fixes from a code review:
+
+- **Scratch folder:** a folder chosen in Options is no longer used directly:
+  Cover Cleaner works in a `CoverCleaner-scratch` folder inside it, and
+  start-up cleanup only removes its own session folders (exact name and a
+  marker file). Before, choosing e.g. a whole drive could delete folders
+  there whose names began with `session-`. On Linux the default moved from
+  the shared /tmp to ~/.cache/covercleaner/scratch.
+- **Going back to a scan:** the Heal/Protect brushes work at once (strokes
+  were dropped until something re-rendered the scan); Pick black/white,
+  Hold: before and Show repairs prepare the scan first and say so instead
+  of doing nothing.
+- **Painted repairs are not lost:** a render that finished after you
+  painted and moved to another scan is no longer taken as that scan's
+  up-to-date result (Save all could have saved it without the repair).
+- **Save all** keeps working when you switch scans or open other files
+  while it saves (files it was about to save could be deleted under it).
+- **GPU support is recorded only when it was installed.** Installs on
+  machines without an NVIDIA GPU no longer download ~1.5 GB of CUDA
+  packages with every update (updates also check what is really installed,
+  which repairs existing installs).
+- **Quitting, or Update now, during Process all:** Update now waits for it;
+  quitting asks and stops the worker processes at once (before, they kept
+  running invisibly, and an update could be cancelled). Stop processing
+  keeps the scans already being processed instead of discarding them.
+- A scan that crashes a worker process is retried in a fresh process of
+  its own, not inside the editor.
+- **Drag to crop** with "Crop, deskew and flatten" switched off now says so
+  instead of wiping painted repairs.
+- **Two copies of Cover Cleaner at once** no longer cause a false "closed
+  unexpectedly" report or overwrite each other's logs.
+- Reset trim works after Auto finished while you were on another scan.
+- Linux/macOS: the uninstaller removes an install made with `--dir`.
+- The update helper reads uv's output as UTF-8 (a decoding error could hide
+  why an update failed).
+
 ## 0.11.0 - 2026-12-03
 
 Faster Auto, same results: on 24 scans (covers, discs, 600 dpi photos) Auto

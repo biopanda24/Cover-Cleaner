@@ -133,8 +133,10 @@ def process_one(path: str, result_file: str, opts: dict) -> dict:
                                      dpi=st.dpi_for(read_dpi(path)), flat_cleaner=st.flat_cleaner,
                                      rules=st.rules, scale=st.scale)
         scratch.save_result(result_file, pipe.run(params))
+        geom = pipe.stage_output("geometry")
         return dict(path=path, ok=True, params=params.to_json(), report=list(report),
-                    result_file=result_file, seconds=time.time() - t0)
+                    result_file=result_file, seconds=time.time() - t0,
+                    geom_shape=list(geom.shape[:2]) if geom is not None else None)
     except Exception as exc:
         return dict(path=path, ok=False, error=f"{type(exc).__name__}: {exc}")
 
@@ -174,48 +176,107 @@ def save_one(path: str, dst: str, opts: dict, job: dict) -> tuple[str, bool]:
         return f"== {path}\n   FAILED: {exc}", False
 
 
-def run_pool(fn, tasks: list[tuple], jobs: int, on_result, stop=None) -> None:
-    """Run fn(*task) for each task, `jobs` at a time in worker processes, and
-    call on_result(task, result) as each finishes (in the calling thread).
-    `stop` (a threading.Event) cancels what has not started. A task whose
-    worker died is retried in this process."""
+_active_pools: set = set()
+
+
+def _terminate(ex) -> None:
+    """Stop a worker pool now: kill its processes (running scans are lost)."""
+    for proc in list((getattr(ex, "_processes", None) or {}).values()):
+        try:
+            proc.terminate()
+        except Exception:
+            pass
+    ex.shutdown(wait=False, cancel_futures=True)
+    _active_pools.discard(ex)
+
+
+def terminate_pools() -> None:
+    """Kill every worker pool of this process (the editor is quitting), so the
+    program does not keep running invisibly until their scans finish."""
+    for ex in list(_active_pools):
+        _terminate(ex)
+
+
+def _isolated(fn, task):
+    """Run one task in a fresh worker process of its own (after a worker died),
+    so a scan that crashes a process cannot take the caller down with it."""
     from concurrent.futures.process import BrokenProcessPool
+    ex = ProcessPoolExecutor(1, initializer=_worker_init, initargs=(os.cpu_count() or 1,))
+    _active_pools.add(ex)
+    try:
+        return ex.submit(fn, *task).result()
+    except BrokenProcessPool:
+        return RuntimeError("the worker process stopped unexpectedly on this scan "
+                            "(out of memory, or a crash)")
+    finally:
+        _active_pools.discard(ex)
+        ex.shutdown(wait=True)
+
+
+def run_pool(fn, tasks: list[tuple], jobs: int, on_result, stop=None, kill=None) -> None:
+    """Run fn(*task) for each task, `jobs` at a time in worker processes, and
+    call on_result(task, result_or_exception) as each finishes (in the calling
+    thread). `stop` (threading.Event): start nothing new, but collect what is
+    already running. `kill`: stop at once (see terminate_pools). Tasks whose
+    worker died are retried one at a time, each in a fresh process."""
+    from concurrent.futures.process import BrokenProcessPool
+
+    def halted(ev):
+        return ev is not None and ev.is_set()
+
     if not tasks:
         return
     jobs = max(1, min(jobs, len(tasks)))
-    retry = []
     if jobs == 1:
         for t in tasks:
-            if stop is not None and stop.is_set():
+            if halted(stop) or halted(kill):
                 return
-            on_result(t, fn(*t))
+            try:
+                res = fn(*t)
+            except Exception as exc:
+                res = exc
+            on_result(t, res)
         return
     threads = max(1, (os.cpu_count() or 1) // jobs)
-    with ProcessPoolExecutor(jobs, initializer=_worker_init, initargs=(threads,)) as ex:
+    retry = []
+    ex = ProcessPoolExecutor(jobs, initializer=_worker_init, initargs=(threads,))
+    _active_pools.add(ex)
+    try:
         futures = {ex.submit(fn, *t): t for t in tasks}
         pending = set(futures)
+        stopping = False
         while pending:
-            if stop is not None and stop.is_set():
-                for f in pending:
-                    f.cancel()
-                ex.shutdown(wait=True, cancel_futures=True)
+            if halted(kill):
+                _terminate(ex)
                 return
+            if halted(stop) and not stopping:
+                stopping = True
+                for f in pending:
+                    f.cancel()                     # those not started yet
             done = [f for f in pending if f.done()]
             if not done:
                 time.sleep(0.1)
                 continue
             for f in done:
                 pending.discard(f)
+                if f.cancelled():
+                    continue
                 try:
-                    on_result(futures[f], f.result())
-                except BrokenProcessPool:
+                    res = f.result()
+                except BrokenProcessPool:          # a worker died (out of memory, a crash)
                     retry.append(futures[f])
+                    continue
                 except Exception as exc:
-                    on_result(futures[f], exc)
+                    res = exc
+                on_result(futures[f], res)
+    finally:
+        if ex in _active_pools:
+            _active_pools.discard(ex)
+            ex.shutdown(wait=not halted(kill), cancel_futures=True)
     for t in retry:
-        if stop is not None and stop.is_set():
+        if halted(stop) or halted(kill):
             return
-        on_result(t, fn(*t))
+        on_result(t, _isolated(fn, t))
 
 
 def plan_outputs(files: list[str], st, output: str | None = None,
@@ -236,11 +297,10 @@ def plan_outputs(files: list[str], st, output: str | None = None,
 
 
 def run_batch(files: list[str], st, output: str | None = None, analyze_only: bool = False,
-              emit=print, progress=None, output_is_dir: bool = False) -> int:
+              emit=print, progress=None, output_is_dir: bool = False, kill=None) -> int:
     """Run Auto on `files` with options `st` (AppSettings); returns the number
     that failed.  `emit` receives each scan's report as it finishes,
     `progress(done, total)` the count."""
-    from concurrent.futures.process import BrokenProcessPool
     ml.set_use_gpu(st.use_gpu)
     opts = dict(settings=st.to_dict(), analyze_only=analyze_only)
     dsts = {} if analyze_only else plan_outputs(files, st, output, output_is_dir)
@@ -253,7 +313,6 @@ def run_batch(files: list[str], st, output: str | None = None, analyze_only: boo
     t_start = time.time()
     failed = 0
     done = 0
-    retry: list[str] = []
 
     def report(text, ok):
         nonlocal failed, done
@@ -263,28 +322,19 @@ def run_batch(files: list[str], st, output: str | None = None, analyze_only: boo
         if progress:
             progress(done, len(files))
 
-    if jobs == 1:
-        for path in files:
-            report(*_auto_one(path, dsts.get(path), opts))
-    else:
-        threads = max(1, (os.cpu_count() or 1) // jobs)
+    def on_result(task, res):
+        if isinstance(res, Exception):
+            report(f"== {task[0]}\n   FAILED: {res}", False)
+        else:
+            report(*res)
+
+    if jobs > 1:
         emit(f"Processing {len(files)} scans, {jobs} at a time.")
-        with ProcessPoolExecutor(jobs, initializer=_worker_init, initargs=(threads,)) as ex:
-            futures = {ex.submit(_auto_one, path, dsts.get(path), opts): path for path in files}
-            for fut in as_completed(futures):
-                try:
-                    report(*fut.result())
-                except BrokenProcessPool:         # a worker died (e.g. out of memory)
-                    retry.append(futures[fut])
-                except Exception as exc:
-                    report(f"== {futures[fut]}\n   FAILED: {exc}", False)
-        if retry:
-            emit(f"A worker stopped unexpectedly; retrying {len(retry)} scans one at a time.")
-            for path in retry:
-                report(*_auto_one(path, dsts.get(path), opts))
-    emit(f"Done: {len(files) - failed} of {len(files)} scans in {time.time() - t_start:.0f}s"
+    run_pool(_auto_one, [(path, dsts.get(path), opts) for path in files], jobs, on_result,
+             kill=kill)
+    emit(f"Done: {done - failed} of {len(files)} scans in {time.time() - t_start:.0f}s"
          + (f", {failed} failed." if failed else "."))
-    return failed
+    return failed + (len(files) - done)
 
 
 def main(argv: list[str] | None = None) -> int:

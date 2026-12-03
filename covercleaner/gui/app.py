@@ -180,6 +180,8 @@ class FileSession:
     res_pixmap: object = None
     result_file: str | None = None      # the result, in the scratch folder
     auto_trim: list | None = None       # Auto's trim (Reset trim)
+    geom_shape: tuple | None = None     # size of the straightened image (brush masks)
+    mask_key: tuple | None = None       # (pipeline, mask version) when it was left
 
     def heavy_bytes(self) -> int:
         return sum(a.nbytes for a in (self.source, self.result) if a is not None)
@@ -223,6 +225,12 @@ class MainWindow(QMainWindow):
         self._result_file: str | None = None       # scratch copy of self.result, if any
         self._auto_trim: list | None = None
         self._proc_stop: threading.Event | None = None   # Process all is running
+        self._kill = threading.Event()             # quitting: stop worker pools at once
+        self._long_job: str | None = None          # "Save all" / "Auto-restore all" running
+        self._rendering: str | None = None         # the file a render job is running for
+        self._cold = False                         # restored result; pipeline not run yet
+        self._pinned: set = set()                  # scratch files Save all is using
+        self._deferred: list = []                  # ...and removals waiting for it
         self._proc_bridge = _ProcessBridge()
         self._proc_bridge.file_done.connect(self._processed_one)
         self._proc_bridge.finished.connect(self._processing_finished)
@@ -550,6 +558,11 @@ class MainWindow(QMainWindow):
             if self.source is None:
                 self.btn_crop.setChecked(False)
                 return
+            if not self.params.geometry.enabled:
+                self.btn_crop.setChecked(False)
+                self.statusBar().showMessage("Cropping is part of 'Crop, deskew and flatten': "
+                                             "switch that on first.")
+                return
             self.brush_combo.setCurrentIndex(0)
             self.pick_target = None
             if self.view_mode != "result":
@@ -681,7 +694,7 @@ class MainWindow(QMainWindow):
                 self.folder = os.path.dirname(paths[0])
         keep = set(paths)
         for p in [p for p in self._sessions if p not in keep]:
-            self.scratch.remove(self._sessions.pop(p).result_file)
+            self._discard(self._sessions.pop(p).result_file)
         self.file_list.blockSignals(True)
         self.file_list.clear()
         for p in paths:
@@ -773,7 +786,13 @@ class MainWindow(QMainWindow):
                                                           or p.protect_mask.any()):
             s.masks = (cv2.imencode(".png", p.heal_mask)[1].tobytes(),
                        cv2.imencode(".png", p.protect_mask)[1].tobytes())
-        s.needs_render = self.result is None or self.dirty or self.busy
+        # out of date: not rendered, edited since, or a render for it still running
+        s.needs_render = self.result is None or self.dirty or self._rendering == path
+        geom = p.stage_output("geometry") if p is not None else None
+        s.geom_shape = (tuple(geom.shape[:2]) if geom is not None else
+                        tuple(p.heal_mask.shape[:2]) if p is not None and p.heal_mask is not None
+                        else None)
+        s.mask_key = (id(p), p._mask_version) if p is not None else None
         s.source = self.source
         s.src_pixmap = self._src_pixmap
         s.auto_trim = self._auto_trim
@@ -783,7 +802,7 @@ class MainWindow(QMainWindow):
             if s.result_file is None:
                 self._spill(s)
         elif self._result_file:
-            self.scratch.remove(self._result_file)  # out of date
+            self._discard(self._result_file)        # out of date
         self._result_file = None
         self._sessions.pop(path, None)
         self._sessions[path] = s            # most recent last
@@ -844,6 +863,11 @@ class MainWindow(QMainWindow):
             self.result = result
             self._res_pixmap = s.res_pixmap if s.res_pixmap is not None else to_pixmap(result)
             self._result_file = s.result_file
+            # The pipeline has not run for this result: make the brush masks now (so
+            # strokes work at once); views that need its stages render it first.
+            if self.pipe.heal_mask is None:
+                self.pipe.ensure_masks(self._geometry_shape(s, result))
+            self._cold = True
             self.set_view_mode("result", keep_view=False)
             self.statusBar().showMessage(f"{name}: your settings and result from earlier "
                                          "(Auto re-analyses it)")
@@ -853,6 +877,29 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"{name}: your settings from earlier "
                                          "(Auto re-analyses it)")
 
+    def _geometry_shape(self, s: FileSession, result) -> tuple:
+        """Size of the straightened image (all stages after it keep the size)."""
+        if s.geom_shape:
+            return tuple(s.geom_shape)
+        if abs(float(self.params.output.scale) - 1.0) < 1e-3:
+            return tuple(result.shape[:2])
+        return tuple(self.pipe.run(self.params, upto="geometry").shape[:2])
+
+    def _warm(self, why: str) -> None:
+        """A restored result's pipeline has not run yet: run it (same result)."""
+        if self._cold and self.result is not None:
+            self.request_render()
+            self.statusBar().showMessage(f"Preparing this scan for editing - {why}")
+
+    def _discard(self, path: str | None) -> None:
+        """Delete a scratch result no longer needed - after Save all if it uses it."""
+        if not path:
+            return
+        if path in self._pinned:
+            self._deferred.append(path)
+        else:
+            self.scratch.remove(path)
+
     def _file_done_elsewhere(self, path: str, **kw) -> None:
         """An Auto run or render for a file you have since left finished."""
         if not any(p == path for p in self._list_paths()):
@@ -860,9 +907,11 @@ class MainWindow(QMainWindow):
         s = self._sessions.get(path)
         if "params" in kw:                  # Auto: its settings, to render later
             if s is None:
-                self._sessions[path] = FileSession(kw["params"], kw["report"])
+                self._sessions[path] = FileSession(
+                    kw["params"], kw["report"], auto_trim=list(kw["params"].geometry.trim))
         elif s is not None and "result" in kw:  # a render of exactly what is kept
-            if kw["rendered"].to_json() == s.params.to_json():
+            if (kw["rendered"].to_json() == s.params.to_json()
+                    and kw.get("mask_key") == s.mask_key):    # same settings and painting
                 s.result = kw["result"]
                 if s.source is not None:            # still kept in memory
                     s.res_pixmap = to_pixmap(kw["result"])
@@ -885,6 +934,7 @@ class MainWindow(QMainWindow):
         self.path = path
         self._auto_trim = None
         self._result_file = None
+        self._cold = False
         mem = _cli.available_memory()
         _crash.log.info("open %s (%d x %d)%s, free memory %s", path, self.source.shape[1],
                         self.source.shape[0], ", remembered" if s is not None else "",
@@ -940,6 +990,7 @@ class MainWindow(QMainWindow):
 
     def _job_error(self, msg: str):
         self.busy = False
+        self._rendering = None
         self.progress.hide()
         self.statusBar().showMessage("Error")
         _crash.log.error("background job failed:\n%s", msg)
@@ -1052,22 +1103,27 @@ class MainWindow(QMainWindow):
         self.busy = True
         self.dirty = False
         pipe, params, path = self.pipe, self.params.copy(), self.path
+        self._rendering = path
         t0 = time.time()
         _crash.log.info("render (%s): %s", params.mode, os.path.basename(path))
 
         def work(progress):
-            return path, pipe.run(params, progress=progress)
+            img = pipe.run(params, progress=progress)
+            return path, img, (id(pipe), pipe.last_mask_version)
 
         def done(res):
             self.busy = False
-            rpath, img = res
+            self._rendering = None
+            rpath, img, mask_key = res
             self.progress.hide()
             _crash.log.info("render done in %.1f s: %s", time.time() - t0, os.path.basename(rpath))
             if rpath != self.path:
-                self._file_done_elsewhere(rpath, result=img, rendered=params)
+                self._file_done_elsewhere(rpath, result=img, rendered=params,
+                                          mask_key=mask_key)
                 return
+            self._cold = False
             if self._result_file:
-                self.scratch.remove(self._result_file)
+                self._discard(self._result_file)
                 self._result_file = None
             self.result = img
             self._res_pixmap = to_pixmap(img)
@@ -1207,6 +1263,7 @@ class MainWindow(QMainWindow):
         if on:
             before = self.pipe.stage_output("geometry")
             if before is None:
+                self._warm("hold Space again in a moment.")
                 return
             if before.shape[:2] != self.result.shape[:2]:
                 before = cv2.resize(before, self.result.shape[1::-1], interpolation=cv2.INTER_AREA)
@@ -1236,6 +1293,8 @@ class MainWindow(QMainWindow):
         layers = []
         if self.show_flat.isChecked() and self.pipe.flat_mask is not None:
             layers.append((self.pipe.flat_mask, (40, 220, 90)))
+        if (self.show_mask.isChecked() or brushing) and self.pipe.defect_mask is None:
+            self._warm("the repairs show in a moment.")
         if (self.show_mask.isChecked() or brushing) and self.pipe.defect_mask is not None:
             layers.append((self.pipe.defect_mask, (255, 40, 40)))
             layers.append((self.pipe.protect_mask, (60, 120, 255)))
@@ -1298,6 +1357,9 @@ class MainWindow(QMainWindow):
         target, self.pick_target = self.pick_target, None
         self.view.set_mode("pan")
         base = self.pipe.stage_output("denoise") if self.pipe else None
+        if target is not None and base is None:
+            self._warm(f"pick the {target} spot again in a moment.")
+            return
         if target is None or base is None:
             return
         s = 1.0 / max(self.params.output.scale, 1e-6)
@@ -1435,17 +1497,36 @@ class MainWindow(QMainWindow):
                 log.append(text)
                 _crash.log.info("batch: %s", text)
 
-            _cli.run_batch(files, st, out, emit=emit, output_is_dir=True,
+            self._long_job = "Auto-restore all"
+            _cli.run_batch(files, st, out, emit=emit, output_is_dir=True, kill=self._kill,
                            progress=lambda k, n: progress(f"Restoring {k}/{n}", k / n))
             return log
 
         def done(log):
             self.busy = False
+            self._long_job = None
             self.progress.hide()
             self.report.setPlainText("\n".join(log))
             self.statusBar().showMessage(f"Batch finished: results in {out}")
 
         self._run_job(work, done, "Batch…")
+
+    def closeEvent(self, event):
+        job = self._long_job or ("Process all" if self._proc_stop is not None else None)
+        if job and QMessageBox.question(
+                self, APP_NAME, f"{job} is still running. Stop it and quit?") != QMessageBox.Yes:
+            event.ignore()
+            return
+        self.shutdown_work()
+        super().closeEvent(event)
+
+    def shutdown_work(self) -> None:
+        """Quitting: stop Process all / Save all / Auto-restore all at once, so no
+        worker process keeps running after the window has gone."""
+        self._kill.set()
+        if self._proc_stop is not None:
+            self._proc_stop.set()
+        _cli.terminate_pools()
 
     # ---- process all (no saving) and save all ------------------------------------
     def _mark(self, path: str, item=None) -> None:
@@ -1495,7 +1576,8 @@ class MainWindow(QMainWindow):
                 _cli.run_pool(_cli.process_one, tasks, jobs,
                               lambda t, r: bridge.file_done.emit(
                                   r if isinstance(r, dict) else
-                                  dict(path=t[0], ok=False, error=str(r))), stop)
+                                  dict(path=t[0], ok=False, error=str(r),
+                                       result_file=t[1])), stop, self._kill)
             finally:
                 bridge.finished.emit()
 
@@ -1515,7 +1597,9 @@ class MainWindow(QMainWindow):
             params = Params.from_json(r["params"])
             self._sessions[path] = FileSession(params, "\n".join(r.get("report", [])),
                                                needs_render=False, result_file=rf,
-                                               auto_trim=list(params.geometry.trim))
+                                               auto_trim=list(params.geometry.trim),
+                                               geom_shape=tuple(r["geom_shape"])
+                                               if r.get("geom_shape") else None)
             self._sessions[path] = self._sessions.pop(path)
             self._mark(path)
         self.statusBar().showMessage(f"Processing in the background: {n[0]} of {n[1]} done"
@@ -1606,6 +1690,9 @@ class MainWindow(QMainWindow):
         n_jobs = 1 if not heavy else (st.jobs if st.jobs > 0
                                       else _cli.default_jobs(heavy, use_gpu))
         self.busy = True
+        self._long_job = "Save all"
+        pinned = {j["result_file"] for j in jobs_for.values() if j.get("result_file")}
+        self._pinned |= pinned
         _crash.log.info("save all: %d scans (%d ready, %d to render, %d new) into %s",
                         len(files), ready, render, fresh, out)
 
@@ -1620,13 +1707,21 @@ class MainWindow(QMainWindow):
                 log.append(f"[{count[0]}/{len(tasks)}] {text}")
                 _crash.log.info("save all: %s", text.splitlines()[-1].strip())
                 progress(f"Saving {count[0]}/{len(tasks)}", count[0] / len(tasks))
-            _cli.run_pool(_cli.save_one, tasks, n_jobs, on_result)
+            try:
+                _cli.run_pool(_cli.save_one, tasks, n_jobs, on_result, kill=self._kill)
+            except Exception as exc:                    # report it; the cleanup below still runs
+                log.append(f"Save all stopped: {type(exc).__name__}: {exc}")
             log.append(f"Saved {count[0] - count[1]} of {len(tasks)} scans into {out}"
                        + (f"; {count[1]} failed." if count[1] else "."))
             return log
 
         def done(log):
             self.busy = False
+            self._long_job = None
+            self._pinned -= pinned
+            for path in [p for p in self._deferred if p not in self._pinned]:
+                self._deferred.remove(path)
+                self.scratch.remove(path)
             self.progress.hide()
             self.report.setPlainText("\n".join(log))
             self.statusBar().showMessage(log[-1])
@@ -1730,9 +1825,9 @@ class MainWindow(QMainWindow):
                 self, APP_NAME, f"{why}<br><br>Version {release.version}: "
                 f'<a href="{release.url}">{release.url}</a>')
             return
-        if self.busy:
+        if self.busy or self._proc_stop is not None:
             QMessageBox.information(self, APP_NAME, "Please wait until the current work "
-                                    "has finished, then update.")
+                                    "(or Process all) has finished, then update.")
             return
         if confirm and QMessageBox.question(
                 self, APP_NAME,
@@ -1845,8 +1940,7 @@ def run_gui(paths=None) -> int:
     try:
         return app.exec()
     finally:
-        if win._proc_stop is not None:
-            win._proc_stop.set()
+        win.shutdown_work()
         win._spiller.shutdown(wait=False, cancel_futures=True)
         win.scratch.close()
         _crash.clean_exit()

@@ -36,7 +36,7 @@ from . import __version__
 log = logging.getLogger("covercleaner")
 ISSUES_URL = "https://github.com/biopanda24/Cover-Cleaner/issues/new"
 
-_state = {"dir": None, "fault": None, "on_error": None}
+_state = {"dir": None, "fault": None, "on_error": None, "sfx": ""}
 
 
 def log_dir() -> str:
@@ -97,13 +97,34 @@ def _prune(d: str, keep: int = 20) -> None:
             pass
 
 
-def _previous_session(d: str) -> str | None:
-    """A report on the last session if it did not end normally."""
-    marker = os.path.join(d, "running")
-    if not os.path.exists(marker):
+def _alive(pid: int) -> bool:
+    if pid == os.getpid():
+        return True
+    try:
+        from .update_helper import _alive as alive
+        return alive(pid)
+    except Exception:
+        return False
+
+
+def _marker_pid(path: str) -> int | None:
+    try:
+        with open(path, encoding="utf8") as fh:
+            return int(fh.read().split()[0])
+    except (OSError, ValueError, IndexError):
         return None
-    fault = _tail(os.path.join(d, "fault.log"), 2000).strip()
-    prev_log = os.path.join(d, "session.prev.log")
+
+
+def _files(d: str, sfx: str) -> tuple[str, str, str]:
+    """(marker, session log, fault log) of an instance ("" = the first one)."""
+    return (os.path.join(d, f"running{sfx}"), os.path.join(d, f"session{sfx}.log"),
+            os.path.join(d, f"fault{sfx}.log"))
+
+
+def _report_stale(d: str, sfx: str) -> str:
+    """A report on a session (marker suffix `sfx`) that did not end normally."""
+    marker, session, fault_path = _files(d, sfx)
+    fault = _tail(fault_path, 2000).strip()
     if fault:
         body = ("The program stopped inside native code (OpenCV, Qt, onnxruntime, a GPU "
                 "driver...). Python stack of every thread at that moment:\n\n" + fault +
@@ -115,27 +136,58 @@ def _previous_session(d: str) -> str | None:
                 "may have been ended from Task Manager, by shutting the computer down, or by "
                 "the system when memory ran out (see free memory in the log below).")
         title = "Cover Cleaner did not close normally"
-    try:
-        os.replace(os.path.join(d, "session.log"), prev_log)
-    except OSError:                         # still open (or gone): read it where it is
-        prev_log = os.path.join(d, "session.log")
-    return write_report(title, body, prev_log)
+    log_path = session
+    if not sfx:                             # the first instance keeps its last log around
+        prev = os.path.join(d, "session.prev.log")
+        try:
+            os.replace(session, prev)
+            log_path = prev
+        except OSError:                     # still open (or gone): read it where it is
+            pass
+    report = write_report(title, body, log_path)
+    for f in (marker,) + ((session, fault_path) if sfx else ()):
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    return report
+
+
+def _previous_sessions(d: str) -> tuple[str | None, bool]:
+    """Report sessions that ended abnormally; tell whether another Cover Cleaner
+    is running now (it owns the plain log names). Returns (report, other_live)."""
+    report, other_live = None, False
+    for name in sorted(os.listdir(d)):
+        if name != "running" and not name.startswith("running-"):
+            continue
+        pid = _marker_pid(os.path.join(d, name))
+        if pid is not None and pid != os.getpid() and _alive(pid):
+            other_live = other_live or name == "running"
+            continue
+        report = _report_stale(d, name[len("running"):])
+    return report, other_live
 
 
 def install(on_error=None) -> str | None:
     """Start logging and crash capture for this session. `on_error(path)` is
     called (on whatever thread) after an uncaught Python error was written
-    to a report. Returns the path of a report on the previous session if
-    that ended abnormally."""
+    to a report. Returns the path of a report on a previous session that
+    ended abnormally. With another Cover Cleaner running, this one uses its
+    own (pid-named) files and leaves the other's alone."""
     d = log_dir()
     try:
         os.makedirs(d, exist_ok=True)
     except OSError:
         return None
     _state["dir"], _state["on_error"] = d, on_error
-    previous = _previous_session(d)
-    session = os.path.join(d, "session.log")
-    if previous is None and os.path.exists(session):
+    try:
+        previous, other_live = _previous_sessions(d)
+    except OSError:
+        previous, other_live = None, False
+    sfx = f"-{os.getpid()}" if other_live else ""
+    marker, session, fault = _files(d, sfx)
+    _state["sfx"] = sfx
+    if not sfx and previous is None and os.path.exists(session):
         try:
             os.replace(session, os.path.join(d, "session.prev.log"))
         except OSError:
@@ -145,11 +197,12 @@ def install(on_error=None) -> str | None:
     log.handlers[:] = [handler]
     log.setLevel(logging.INFO)
     log.propagate = False
-    log.info("session start\n%s", environment())
-    with open(os.path.join(d, "running"), "w") as fh:
+    log.info("session start%s\n%s", " (another Cover Cleaner is running)" if sfx else "",
+             environment())
+    with open(marker, "w") as fh:
         fh.write(f"{os.getpid()} {_stamp()}\n")
     try:
-        _state["fault"] = open(os.path.join(d, "fault.log"), "w", encoding="utf8")
+        _state["fault"] = open(fault, "w", encoding="utf8")
         faulthandler.enable(_state["fault"], all_threads=True)
     except OSError:
         pass
@@ -197,7 +250,17 @@ def clean_exit() -> None:
             _state["fault"].close()
     except Exception:
         pass
-    try:
-        os.remove(os.path.join(d, "running"))
-    except OSError:
-        pass
+    sfx = _state.get("sfx", "")
+    marker, session, fault = _files(d, sfx)
+    for f in (marker,) + ((fault,) if sfx else ()):     # a second instance tidies its files
+        try:
+            os.remove(f)
+        except OSError:
+            pass
+    if sfx:
+        for h in list(log.handlers):
+            h.close()
+        try:
+            os.remove(session)
+        except OSError:
+            pass

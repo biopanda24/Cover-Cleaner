@@ -5,16 +5,20 @@ stay there. The rest are kept here, as 16-bit data (exact for 8- and 16-bit
 saving, half the size of the float32 image), so going back to any scan in
 the list - or saving them all - does not need it to be processed again.
 
-Each editor session has its own folder (``session-<pid>-<time>``) inside the
-base folder (Options > Processing > Scratch folder, default: the system's
-temporary folder). It is deleted when the editor closes; folders of sessions
-that did not close normally are removed at the next start.
+Each editor session has its own folder (``session-<pid>-<time>``, with a
+marker file) inside a ``CoverCleaner-scratch`` folder: in the folder chosen in
+Options > Processing > Scratch folder, or by default in the user's own
+temporary folder (on Linux ~/.cache/covercleaner/scratch, as /tmp is shared).
+It is deleted when the editor closes; folders of sessions that did not close
+normally are removed at the next start. Nothing else is ever deleted.
 """
 from __future__ import annotations
 
 import itertools
 import os
+import re
 import shutil
+import sys
 import tempfile
 import threading
 import time
@@ -24,8 +28,21 @@ import numpy as np
 _count = itertools.count()
 
 
+SUBFOLDER = "CoverCleaner-scratch"
+MARKER = "cover-cleaner-scratch.txt"
+_SESSION = re.compile(r"^session-(\d+)-\d{14}$")
+
+
 def base_dir(setting: str = "") -> str:
-    return setting.strip() or os.path.join(tempfile.gettempdir(), "CoverCleaner-scratch")
+    """The folder holding the session folders - always one of our own: a
+    CoverCleaner-scratch folder inside a chosen folder, never the folder itself."""
+    s = setting.strip()
+    if s:
+        return os.path.join(s, SUBFOLDER)
+    if sys.platform.startswith("linux"):                  # /tmp is shared between users
+        cache = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+        return os.path.join(cache, "covercleaner", "scratch")
+    return os.path.join(tempfile.gettempdir(), SUBFOLDER)   # per user on Windows and macOS
 
 
 def save_result(path: str, img: np.ndarray) -> str:
@@ -55,15 +72,17 @@ def clean_stale(base: str) -> None:
         names = os.listdir(base)
     except OSError:
         return
+    ours = os.path.basename(os.path.normpath(base)) == SUBFOLDER   # (older sessions: no marker)
     for name in names:
-        if not name.startswith("session-"):
+        m = _SESSION.match(name)
+        path = os.path.join(base, name)
+        if not m or not os.path.isdir(path):
             continue
-        try:
-            pid = int(name.split("-")[1])
-        except (IndexError, ValueError):
+        if not (ours or os.path.isfile(os.path.join(path, MARKER))):
             continue
+        pid = int(m.group(1))
         if pid != os.getpid() and not _alive(pid):
-            shutil.rmtree(os.path.join(base, name), ignore_errors=True)
+            shutil.rmtree(path, ignore_errors=True)
 
 
 class Scratch:
@@ -80,6 +99,8 @@ class Scratch:
         with self._lock:
             if not self._made:
                 os.makedirs(self.dir, exist_ok=True)
+                with open(os.path.join(self.dir, MARKER), "w", encoding="utf8") as fh:
+                    fh.write("Cover Cleaner scratch folder; deleted when Cover Cleaner closes.\n")
                 self._made = True
         return os.path.join(self.dir, f"r{next(_count):05d}.npy")
 

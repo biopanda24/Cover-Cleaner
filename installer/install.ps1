@@ -89,12 +89,14 @@ try {
         & $py -m covercleaner.setup_models --models
         if ($LASTEXITCODE -ne 0) { Write-Host "Some models could not be downloaded; run setup again later." }
     }
+    $gpuDone = $false                  # recorded only when GPU support was really installed
     if ($Gpu) {
         & $py -m covercleaner.setup_models --gpu
-        if ($LASTEXITCODE -ne 0) { Write-Host "GPU setup failed; ML will run on the CPU." }
+        if ($LASTEXITCODE -eq 0) { $gpuDone = $true }
+        elseif ($LASTEXITCODE -ne 3) { Write-Host "GPU setup failed; ML will run on the CPU." }
     }
 
-    $manifest = [ordered]@{ version = $Version; models = [bool]$Models; gpu = [bool]$Gpu;
+    $manifest = [ordered]@{ version = $Version; models = [bool]$Models; gpu = $gpuDone;
                             python = "venv\Scripts\python.exe"; python_version = $PythonVersion;
                             uv = "bin\uv.exe"; uv_version = $UvVersion }
     # UTF-8 without a BOM (Set-Content -Encoding UTF8 adds one in Windows PowerShell 5.1)

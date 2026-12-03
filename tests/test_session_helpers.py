@@ -34,12 +34,30 @@ def test_scratch_round_trip_is_exact_for_saving(tmp_path):
 
 
 def test_stale_session_folders_are_removed(tmp_path):
-    dead = tmp_path / "session-999999-20200101000000"     # no such process
-    mine = tmp_path / f"session-{os.getpid()}-20200101000000"
-    dead.mkdir()
+    base = tmp_path / scratch.SUBFOLDER                    # our own folder
+    dead = base / "session-999999-20200101000000"         # no such process
+    mine = base / f"session-{os.getpid()}-20200101000000"
+    dead.mkdir(parents=True)
     mine.mkdir()
-    scratch.clean_stale(str(tmp_path))
+    scratch.clean_stale(str(base))
     assert not dead.exists() and mine.exists()
+
+
+def test_a_chosen_folder_is_never_cleaned_itself(tmp_path):
+    """Picking a whole drive must not delete the user's own session-... folders there."""
+    (tmp_path / "session-1-drums").mkdir()
+    (tmp_path / "session-1-drums" / "song.wav").write_text("x")
+    (tmp_path / "session-2").mkdir()
+    (tmp_path / "session-999999-20200101000000").mkdir()   # looks like ours, no marker
+    s = scratch.Scratch(str(tmp_path))
+    assert os.path.dirname(s.dir) == str(tmp_path / scratch.SUBFOLDER)
+    s.new_path()
+    scratch.clean_stale(str(tmp_path))
+    scratch.clean_stale(s.base)
+    assert sorted(os.listdir(tmp_path)) == [scratch.SUBFOLDER, "session-1-drums",
+                                            "session-2", "session-999999-20200101000000"]
+    assert (tmp_path / "session-1-drums" / "song.wav").exists()
+    s.close()
 
 
 def test_run_pool_in_process_and_in_workers():

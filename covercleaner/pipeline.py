@@ -43,6 +43,7 @@ class Pipeline:
         self._progress: Progress = None
         self._dust = None              # (image, settings, mask): the last dust detection
         self._flat_found = None        # (image, settings, result): the last flat search
+        self.last_mask_version = -1    # painted masks the last run's defects stage used
 
     # ---- user masks ------------------------------------------------------
     def masks_changed(self) -> None:
@@ -180,6 +181,7 @@ class Pipeline:
             if name == "defects":
                 # geometry may have changed the image size since masks were made
                 self.ensure_masks(img.shape)
+                self.last_mask_version = self._mask_version
             key += "/" + name + ":" + self._key(name, params)
             hit = self._cache.get(name)
             if hit is not None and hit[0] == key:

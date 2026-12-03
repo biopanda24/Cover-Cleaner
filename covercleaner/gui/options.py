@@ -157,9 +157,10 @@ class OptionsDialog(QDialog):
         row = QHBoxLayout()
         from ..scratch import base_dir
         self.scratch = QLineEdit(self._s.scratch_dir)
-        self.scratch.setPlaceholderText(base_dir(""))
+        self.scratch.setPlaceholderText(f"default: {base_dir('')}")
         self.scratch.setToolTip("While Cover Cleaner is open, the results of the scans in the "
-                                "list are kept here (about 50-100 MB per scan) so going back "
+                                "list are kept in a 'CoverCleaner-scratch' folder inside the "
+                                "folder chosen here (about 50-100 MB per scan) so going back "
                                 "to a scan, or Save all, needs no processing again. Emptied "
                                 "when Cover Cleaner closes. Pick a drive with free space.")
         b = QPushButton("Browse…")

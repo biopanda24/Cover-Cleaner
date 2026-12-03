@@ -79,8 +79,8 @@ def _uv_env(root: str) -> dict:
 
 
 def _run(a, cmd) -> None:
-    r = subprocess.run(cmd, capture_output=True, text=True, creationflags=_no_window(),
-                       env=_uv_env(a.root))
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       creationflags=_no_window(), env=_uv_env(a.root))
     _log(a.root, f"$ {' '.join(cmd)}\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
     if r.returncode != 0:
         raise RuntimeError(f"{os.path.basename(cmd[0])} failed (exit {r.returncode})")
@@ -111,8 +111,8 @@ def _install_requirements(a, target: str, python: str) -> None:
 def _python_version(python: str) -> str:
     try:
         r = subprocess.run([python, "-c", "import platform; print(platform.python_version())"],
-                           capture_output=True, text=True, timeout=60,
-                           creationflags=_no_window())
+                           capture_output=True, text=True, encoding="utf-8", errors="replace",
+                           timeout=60, creationflags=_no_window())
         return r.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -224,6 +224,20 @@ def _fill_in(a) -> None:
                 break
     if info.get("gpu"):
         a.gpu = True
+    # Older installers recorded GPU support even where it was skipped (no NVIDIA
+    # GPU): then every update would download ~1.5 GB of CUDA packages.
+    if (a.gpu or a.extra) and not _has_gpu_packages(a.python):
+        a.gpu, a.extra, a.gpu_off = False, [], True
+
+
+def _has_gpu_packages(python: str) -> bool:
+    """Is onnxruntime-gpu installed in the program's environment?"""
+    try:
+        r = subprocess.run([python, "-c", "import importlib.metadata as m; m.version('onnxruntime-gpu')"],
+                           capture_output=True, timeout=60, creationflags=_no_window())
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return True                      # unsure: keep GPU support as recorded
 
 
 def run(a) -> int:
@@ -286,6 +300,8 @@ def run(a) -> int:
         info["version"] = a.version
         if want and not a.no_install:
             info["python_version"] = want
+        if getattr(a, "gpu_off", False):
+            info["gpu"] = False
         with open(mf, "w", encoding="utf8") as fh:
             json.dump(info, fh, indent=2)
         shutil.rmtree(backup, ignore_errors=True)
