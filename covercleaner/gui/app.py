@@ -1398,11 +1398,14 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            save_image(path, self.result, int(self.bits.currentText()), st.jpeg_quality)
+            w, h = save_image(path, self.result, int(self.bits.currentText()), st.jpeg_quality,
+                              st.long_edge)
             if st.save_params:
                 with open(os.path.splitext(path)[0] + ".json", "w", encoding="utf8") as fh:
                     fh.write(self.params.to_json())
-            self.statusBar().showMessage(f"Saved {path}")
+            shrunk = w != self.result.shape[1]
+            self.statusBar().showMessage(f"Saved {path}" + (
+                f" ({w} x {h}: long edge limited to {st.long_edge} px)" if shrunk else ""))
         except Exception as exc:
             QMessageBox.critical(self, APP_NAME, str(exc))
 

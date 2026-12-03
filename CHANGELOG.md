@@ -3,6 +3,18 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.9.0 - 2026-12-02
+
+- Long edge limit for saving (*Options > Output > Long edge*, off by
+  default; `--long-edge` on the command line): Save, Save all and
+  Auto-restore all shrink a result whose longer side is bigger than the
+  limit to that size, keeping its proportions; smaller results are left
+  alone. Resampling is antialiased Lanczos-3, which in measurements kept
+  more fine detail than area averaging and, unlike OpenCV's linear, cubic
+  and Lanczos resizers, does not let print dots or other fine patterns fold
+  back as moire. The status bar and the Save all / batch report give the
+  saved size.
+
 ## 0.8.0 - 2026-11-26
 
 Working through a list:

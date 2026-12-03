@@ -102,6 +102,25 @@ class OptionsDialog(QDialog):
         self.scale.setToolTip("Resize factor for results of Auto; 0.5 turns a 600 dpi scan "
                               "into 300 dpi.")
         f.addRow("Output scale", self.scale)
+        row = QHBoxLayout()
+        self.long_on = QCheckBox("Limit the long edge to")
+        self.long_edge = QSpinBox()
+        self.long_edge.setRange(100, 50000)
+        self.long_edge.setSingleStep(100)
+        self.long_edge.setSuffix(" px")
+        self.long_edge.setValue(self._s.long_edge or 3000)
+        self.long_on.setChecked(self._s.long_edge > 0)
+        self.long_edge.setEnabled(self.long_on.isChecked())
+        self.long_on.toggled.connect(self.long_edge.setEnabled)
+        tip = ("When saving (Save, Save all, Auto-restore all), a result whose longer side "
+               "is bigger than this is shrunk to it, keeping its proportions (high-quality "
+               "antialiased Lanczos). Smaller results are never enlarged.")
+        self.long_on.setToolTip(tip)
+        self.long_edge.setToolTip(tip)
+        row.addWidget(self.long_on)
+        row.addWidget(self.long_edge)
+        row.addStretch(1)
+        f.addRow("Long edge", row)
 
         # ---- Processing --------------------------------------------------
         f = _form(tabs, "Processing")
@@ -244,6 +263,8 @@ class OptionsDialog(QDialog):
         self.overwrite.setChecked(d.overwrite)
         self.save_params.setChecked(d.save_params)
         self.scale.setValue(d.scale)
+        self.long_on.setChecked(d.long_edge > 0)
+        self.long_edge.setValue(d.long_edge or 3000)
         self.pipeline.setCurrentIndex(("auto", "ml", "traditional").index(d.pipeline))
         self.gpu.setChecked(d.use_gpu)
         self.jobs.setValue(d.jobs)
@@ -264,6 +285,7 @@ class OptionsDialog(QDialog):
         s.overwrite = self.overwrite.isChecked()
         s.save_params = self.save_params.isChecked()
         s.scale = float(self.scale.value())
+        s.long_edge = self.long_edge.value() if self.long_on.isChecked() else 0
         s.pipeline = ("auto", "ml", "traditional")[self.pipeline.currentIndex()]
         s.use_gpu = self.gpu.isChecked()
         s.jobs = self.jobs.value()

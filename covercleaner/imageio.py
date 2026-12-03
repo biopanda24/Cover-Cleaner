@@ -108,8 +108,61 @@ def to_uint16(img: np.ndarray) -> np.ndarray:
     return np.clip(img * 65535.0 + 0.5, 0, 65535).astype(np.uint16)
 
 
-def save_image(path: str, img: np.ndarray, bit_depth: int = 8, jpeg_quality: int = 97) -> None:
-    """Save a float32 BGR image. 16-bit is honoured for PNG and TIFF."""
+def _lanczos_weights(n_in: int, n_out: int, a: int = 3):
+    """Sparse (n_out x n_in) antialiased Lanczos-a resampling matrix: the kernel
+    is widened by the reduction factor, so detail finer than the new pixel
+    grid is filtered out instead of folding back as moire (as Pillow and photo
+    editors do). Measured against OpenCV's linear, cubic, Lanczos and area
+    resizers it kept the most real detail and let through the least aliasing."""
+    import scipy.sparse as sp
+    scale = n_in / n_out
+    stretch = max(scale, 1.0)
+    support = a * stretch
+    centres = (np.arange(n_out) + 0.5) * scale - 0.5
+    taps = int(np.ceil(support)) * 2 + 1
+    first = np.floor(centres - support).astype(np.int64) + 1
+    idx = first[:, None] + np.arange(taps)[None, :]
+    x = (idx - centres[:, None]) / stretch
+    w = np.sinc(x) * np.sinc(x / a)
+    w[np.abs(x) >= a] = 0.0
+    w /= w.sum(axis=1, keepdims=True)
+    idx = np.clip(idx, 0, n_in - 1)                       # repeat the edge pixels
+    rows = np.repeat(np.arange(n_out), taps)
+    return sp.csr_matrix((w.ravel().astype(np.float32), (rows, idx.ravel())),
+                         shape=(n_out, n_in))
+
+
+def downscale(img: np.ndarray, width: int, height: int) -> np.ndarray:
+    """High-quality reduction of a float image (0..1) to width x height."""
+    h, w = img.shape[:2]
+    if (w, h) == (width, height):
+        return img
+    mh = _lanczos_weights(h, height)
+    mw = _lanczos_weights(w, width).T.tocsr()
+    planes = img.reshape(h, w, -1)
+    out = np.empty((height, width, planes.shape[2]), np.float32)
+    for c in range(planes.shape[2]):
+        out[:, :, c] = (mh @ np.ascontiguousarray(planes[:, :, c], dtype=np.float32)) @ mw
+    out = np.clip(out, 0.0, 1.0)
+    return out if img.ndim == 3 else out[:, :, 0]
+
+
+def fit_long_edge(img: np.ndarray, long_edge: int) -> np.ndarray:
+    """Shrink so the longer side is at most `long_edge` pixels (never enlarges;
+    0 = unchanged)."""
+    h, w = img.shape[:2]
+    if not long_edge or max(h, w) <= long_edge:
+        return img
+    s = long_edge / max(h, w)
+    return downscale(img, max(1, round(w * s)), max(1, round(h * s)))
+
+
+def save_image(path: str, img: np.ndarray, bit_depth: int = 8, jpeg_quality: int = 97,
+               long_edge: int = 0) -> tuple[int, int]:
+    """Save a float32 BGR image. 16-bit is honoured for PNG and TIFF. With
+    `long_edge`, a larger image is first shrunk to that long side. Returns the
+    saved (width, height)."""
+    img = fit_long_edge(img, long_edge)
     ext = os.path.splitext(path)[1].lower()
     params: list[int] = []
     if ext in (".jpg", ".jpeg"):
@@ -126,6 +179,7 @@ def save_image(path: str, img: np.ndarray, bit_depth: int = 8, jpeg_quality: int
         raise IOError(f"Could not encode image as {ext}")
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     buf.tofile(path)
+    return img.shape[1], img.shape[0]
 
 
 def luminance(img: np.ndarray) -> np.ndarray:

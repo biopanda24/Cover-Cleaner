@@ -101,9 +101,16 @@ CoverCleaner.bat Scans           open the editor on a folder (or drop
 limited by free memory); set the number with `-j`, e.g. `-j 1` for one at
 a time.
 
-From a source checkout, first-time setup: `python -m venv .venv` then
-`.venv\Scripts\python -m pip install --require-hashes -r requirements.lock`
-(the tested versions) and `pip install pytest` for the tests.
+From a source checkout, first-time setup with [uv](https://docs.astral.sh/uv/)
+(the same Python and packages the installers use; uv keeps its own copy of
+Python, so upgrading the system Python does not break `.venv`):
+
+```
+uv venv --managed-python --python 3.10.22 .venv
+uv pip install --python .venv --require-hashes -r requirements.lock
+uv pip install --python .venv --require-hashes -r requirements-gpu.lock   (NVIDIA GPU, optional)
+uv pip install --python .venv pytest
+```
 
 ## What it fixes
 
@@ -181,13 +188,19 @@ Japanese text is left as it is.
 *Settings > Options...* (Ctrl+,) in the editor. They are stored in
 `%APPDATA%\CoverCleaner\settings.json` and are also the defaults of the
 command line, whose flags override them for one run (`--format`, `--bits`,
-`--scale`, `--suffix`, `--[no-]save-params`, `--pipeline`, `--[no-]gpu`,
+`--scale`, `--long-edge`, `--suffix`, `--[no-]save-params`, `--pipeline`, `--[no-]gpu`,
 `--[no-]flat`, `--dpi`, `-j`).
 
 * **Output:** default save location (a `restored` folder next to the
   scans unless set; results are never written into a scans folder itself), format, bit depth, JPEG quality, file name suffix,
   overwrite or number new files (`name (2).png`), save the chosen settings
-  (.json) with each result, output scale.
+  (.json) with each result, output scale, and **long edge**: when saving
+  (Save, Save all, Auto-restore all), a result whose longer side is bigger
+  than the given number of pixels is shrunk to it, keeping its proportions.
+  Results are never enlarged. It uses antialiased Lanczos resampling, which
+  measured best of the usual resizers: it keeps the most fine detail while
+  stopping finer patterns (print dots) from turning into moire.
+* **Processing:** scratch folder (see *Working through a list*).
 * **Processing:** default pipeline (automatic / ML / Traditional), use the
   GPU for ML inpainting, scans processed at once (automatic or a number),
   fallback DPI for scans that store none.

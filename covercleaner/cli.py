@@ -84,6 +84,11 @@ def _worker_init(threads: int) -> None:
 IMAGE_EXTS = (".png", ".tif", ".tiff", ".jpg", ".jpeg")
 
 
+def _resized(result, saved_width: int) -> str:
+    return "" if saved_width == result.shape[1] else \
+        f", shrunk from {result.shape[1]} x {result.shape[0]}"
+
+
 def _auto_one(path: str, dst: str | None, opts: dict) -> tuple[str, bool]:
     """Analyse and restore one scan into `dst`. Returns (report text, ok)."""
     from . import settings as _settings
@@ -101,11 +106,11 @@ def _auto_one(path: str, dst: str | None, opts: dict) -> tuple[str, bool]:
         if opts.get("analyze_only") or not dst:
             return "\n".join(lines), True
         result = pipe.run(params)
-        save_image(dst, result, st.bits, st.jpeg_quality)
+        w, h = save_image(dst, result, st.bits, st.jpeg_quality, st.long_edge)
         if st.save_params:
             with open(os.path.splitext(dst)[0] + ".json", "w", encoding="utf8") as fh:
                 fh.write(params.to_json())
-        lines.append(f"   -> {dst}  ({result.shape[1]} x {result.shape[0]}, "
+        lines.append(f"   -> {dst}  ({w} x {h}{_resized(result, w)}, "
                      f"{time.time() - t0:.1f}s)")
         return "\n".join(lines), True
     except Exception as exc:  # keep going with the rest of the batch
@@ -159,11 +164,11 @@ def save_one(path: str, dst: str, opts: dict, job: dict) -> tuple[str, bool]:
                 pipe.protect_mask = cv2.imdecode(np.frombuffer(masks[1], np.uint8), cv2.IMREAD_UNCHANGED)
                 pipe.masks_changed()
             result, how = pipe.run(params), "rendered from your settings"
-        save_image(dst, result, st.bits, st.jpeg_quality)
+        w, h = save_image(dst, result, st.bits, st.jpeg_quality, st.long_edge)
         if st.save_params and params is not None:
             with open(os.path.splitext(dst)[0] + ".json", "w", encoding="utf8") as fh:
                 fh.write(params.to_json())
-        return (f"== {path}\n   -> {dst}  ({result.shape[1]} x {result.shape[0]}, {how}, "
+        return (f"== {path}\n   -> {dst}  ({w} x {h}{_resized(result, w)}, {how}, "
                 f"{time.time() - t0:.1f}s)"), True
     except Exception as exc:
         return f"== {path}\n   FAILED: {exc}", False
@@ -297,6 +302,8 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--format", default=None, choices=["png", "tif", "jpg"])
     a.add_argument("--bits", type=int, default=None, choices=[8, 16])
     a.add_argument("--scale", type=float, default=None, help="resize factor for the result")
+    a.add_argument("--long-edge", type=int, default=None, metavar="PX",
+                   help="shrink saved results to this long side (0: off)")
     a.add_argument("--suffix", default=None, help="added to each file name, e.g. _clean")
     a.add_argument("--save-params", action=argparse.BooleanOptionalAction, default=None,
                    help="write the chosen settings next to each result (.json)")
@@ -318,6 +325,8 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("-p", "--params", required=True)
     b.add_argument("-o", "--output", required=True)
     b.add_argument("--bits", type=int, default=8, choices=[8, 16])
+    b.add_argument("--long-edge", type=int, default=0, metavar="PX",
+                   help="shrink the result to this long side (0: off)")
 
     g = sub.add_parser("gui", help="open the interactive editor (default)")
     g.add_argument("paths", nargs="*", help="scans and/or folders to open")
@@ -331,8 +340,8 @@ def main(argv: list[str] | None = None) -> int:
         with open(args.params, encoding="utf8") as fh:
             params = Params.from_json(fh.read())
         result = Pipeline(load_image(args.input)).run(params)
-        save_image(args.output, result, args.bits)
-        print("saved", args.output)
+        w, h = save_image(args.output, result, args.bits, long_edge=args.long_edge)
+        print(f"saved {args.output} ({w} x {h})")
         return 0
 
     files = _collect(args.inputs)
@@ -342,6 +351,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import settings as _settings
     st = _settings.load()
     for name, attr in (("format", "format"), ("bits", "bits"), ("scale", "scale"),
+                       ("long_edge", "long_edge"),
                        ("suffix", "suffix"), ("save_params", "save_params"),
                        ("pipeline", "pipeline"), ("gpu", "use_gpu"), ("flat", "flat_cleaner"),
                        ("dpi", "fallback_dpi"), ("jobs", "jobs")):

@@ -34,6 +34,7 @@ class AppSettings:
     overwrite: bool = False       # otherwise "name (2).png" etc.
     save_params: bool = True      # write the chosen settings (.json) next to each result
     scale: float = 1.0            # resize factor for saved results
+    long_edge: int = 0            # when saving, shrink to this long side in px; 0 = off
     # processing
     pipeline: str = "auto"        # auto = ML when the model is installed
     use_gpu: bool = True
