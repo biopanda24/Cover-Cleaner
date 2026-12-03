@@ -205,8 +205,9 @@ command line, whose flags override them for one run (`--format`, `--bits`,
   GPU for ML inpainting, scans processed at once (automatic or a number),
   fallback DPI for scans that store none.
 * **Auto:** *use flat colour cleanup when flat sections are detected*
-  (**Experimental**, off by default - Auto then only reports flat artwork;
-  the fix can still be switched on per scan in the Fixes panel), and
+  (**Experimental**, off by default - Auto then does not look for flat
+  artwork at all; the fix can still be switched on per scan in the Fixes
+  panel), and
   switches for the crop rules: standard-size placement, white-border
   restore, cropping things showing past one edge, staples.
 * **Models:** which model files are installed, and whether the GPU can be

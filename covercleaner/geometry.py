@@ -363,6 +363,8 @@ def _ransac_poly(s, e, deg=1, tol=1.5, iters=400, max_sag=0.0):
     """Robust polynomial e(s) of degree 1 or 2.
 
     Returns (coefficients [a, b, c] of a*s^2 + b*s + c, inlier mask) or None.
+    The hypotheses are scored together (vectorised); the random samples are
+    drawn exactly as one at a time, so the same hypotheses are tried.
     """
     rng = np.random.default_rng(0)
     n = len(s)
@@ -370,36 +372,44 @@ def _ransac_poly(s, e, deg=1, tol=1.5, iters=400, max_sag=0.0):
         return None
     span = float(np.ptp(s)) + 1e-9
     mid = float(s.min()) + span / 2
-    best, best_cnt = None, -1
-    for _ in range(iters):
-        idx = rng.integers(0, n, deg + 1)
-        ss = np.sort(s[idx])
-        if np.diff(ss).min() < 0.15 * span / deg:
-            continue
-        coef = np.polyfit(s[idx], e[idx], deg)
-        if deg == 2:
-            if abs(coef[0]) * span * span / 4 > max_sag:
-                continue
-            slope = 2 * coef[0] * mid + coef[1]
-        else:
-            slope = coef[0]
-        if abs(slope) > 0.08:
-            continue
-        inl = np.abs(e - np.polyval(coef, s)) < tol
-        cnt = int(inl.sum())
-        if cnt > best_cnt:
-            best_cnt, best = cnt, inl
-    if best is None or best_cnt < deg + 2:
+    idx = np.array([rng.integers(0, n, deg + 1) for _ in range(iters)])
+    xs, ys = s[idx], e[idx]
+    ok = np.diff(np.sort(xs, axis=1), axis=1).min(axis=1) >= 0.15 * span / deg
+    if not ok.any():
         return None
-    inl = best
+    xs, ys, order = xs[ok], ys[ok], np.flatnonzero(ok)
+    # the polynomial through the sampled points (exact fit, as polyfit gives)
+    if deg == 1:
+        a = (ys[:, 1] - ys[:, 0]) / (xs[:, 1] - xs[:, 0])
+        coef = np.stack([a, ys[:, 0] - a * xs[:, 0]], axis=1)
+        slope = coef[:, 0]
+        keep = np.abs(slope) <= 0.08
+    else:
+        vand = np.stack([xs * xs, xs, np.ones_like(xs)], axis=2)
+        coef = np.linalg.solve(vand, ys[:, :, None])[:, :, 0]
+        keep = np.abs(coef[:, 0]) * span * span / 4 <= max_sag
+        slope = 2 * coef[:, 0] * mid + coef[:, 1]
+        keep &= np.abs(slope) <= 0.08
+    if not keep.any():
+        return None
+    coef, order = coef[keep], order[keep]
+    # score every hypothesis at once (Horner, like np.polyval)
+    fit = np.zeros((len(coef), n))
+    for k in range(coef.shape[1]):
+        fit = fit * s[None, :] + coef[:, k][:, None]
+    counts = (np.abs(e[None, :] - fit) < tol).sum(axis=1)
+    best_i = int(np.argmax(counts))                  # the first of the best, as before
+    if counts[best_i] < deg + 2:
+        return None
+    inl = np.abs(e - fit[best_i]) < tol
     for _ in range(2):
-        coef = np.polyfit(s[inl], e[inl], deg)
-        new = np.abs(e - np.polyval(coef, s)) < tol
+        cf = np.polyfit(s[inl], e[inl], deg)
+        new = np.abs(e - np.polyval(cf, s)) < tol
         if new.sum() < deg + 2:
             break
         inl = new
     full = np.zeros(3)
-    full[3 - len(coef):] = coef
+    full[3 - len(cf):] = cf
     return full, inl
 
 
@@ -1429,13 +1439,21 @@ def build_maps(corners, bow=None, size=None):
     right = _curve(c[1], c[2], nrm[1], bw[1], H)           # v: 0..1
     bottom = _curve(c[3], c[2], nrm[2], bw[2][::-1], W)    # stored BR->BL
     left = _curve(c[0], c[3], nrm[3], bw[3][::-1], H)      # stored BL->TL
-    u = np.linspace(0, 1, W)[None, :, None]
-    v = np.linspace(0, 1, H)[:, None, None]
-    s = ((1 - v) * top[None] + v * bottom[None]
-         + (1 - u) * left[:, None] + u * right[:, None]
-         - ((1 - u) * (1 - v) * c[0] + u * (1 - v) * c[1]
-            + u * v * c[2] + (1 - u) * v * c[3]))
-    return s[..., 0].astype(np.float32), s[..., 1].astype(np.float32)
+    u = np.linspace(0, 1, W)
+    v = np.linspace(0, 1, H)
+    # The Coons patch (1-v)top(u) + v bottom(u) + (1-u)left(v) + u right(v) minus the
+    # bilinear corner term, regrouped into outer products of the row and column
+    # terms: identical result, without full-size (H, W, 2) temporaries.
+    maps = []
+    for k in (0, 1):
+        a = top[:, k] - ((1 - u) * c[0, k] + u * c[1, k])       # top minus its chord
+        b = bottom[:, k] - ((1 - u) * c[3, k] + u * c[2, k])    # bottom minus its chord
+        m = np.multiply.outer(v, b - a)
+        m += a
+        m += np.multiply.outer(right[:, k] - left[:, k], u)
+        m += left[:, k][:, None]
+        maps.append(m.astype(np.float32))
+    return maps[0], maps[1]
 
 
 def outline_points(corners, bow=None, per_side=40) -> np.ndarray:

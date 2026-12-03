@@ -3,6 +3,23 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.11.0 - 2026-12-03
+
+Faster Auto, same results: on 24 scans (covers, discs, 600 dpi photos) Auto
+took 39% less time (12.3 s -> 7.5 s per scan), with the same choices and
+bit-identical images; with flat colour cleanup on, 27% less.
+
+- With flat colour cleanup (Experimental) off - the default - Auto no
+  longer searches for flat colour areas at all (before, it searched only
+  to write a line in the report). Switching the fix on for a scan still
+  finds them.
+- Dust is looked for once per scan instead of twice (Auto's check and the
+  repair used the same image and settings), and flat colour areas once
+  instead of twice when the cleaner is on.
+- Straightening maps are computed about 9 times faster, and the edge
+  fitting of cover detection about 3 times faster (vectorised), both with
+  bit-identical results.
+
 ## 0.10.0 - 2026-12-02
 
 Python 3.14 and current libraries:

@@ -157,7 +157,7 @@ def auto_params(source: np.ndarray, progress: Progress = None,
     # ---- 4. dust and glare -----------------------------------------------
     step("Looking for dust and glare", 0.6)
     df = p.defects
-    mask = defects.detect_dust(img, df.sensitivity, df.max_size)
+    mask = pipe.detect_dust(img, df.sensitivity, df.max_size, df.dust_dark, df.dust_bright)
     import cv2
     n_specks = max(0, cv2.connectedComponents(mask, connectivity=8)[0] - 1)
     if n_specks:
@@ -180,22 +180,22 @@ def auto_params(source: np.ndarray, progress: Progress = None,
     # ---- 5. flat colour areas ----------------------------------------------
     step("Looking for flat colour areas", 0.7)
     fp = p.flat
-    fr = flat.find_flat_regions(img, fp.tolerance, fp.min_area, fp.unify, fp.crisp_only,
-                                fp.pure_bw)
-    main = [c for c in fr.palette if c[3] >= 0.01]
+    # Only when the cleaner is on: the search is one of Auto's slowest steps,
+    # and switching the fix on by hand runs its own search anyway.
+    fr = pipe.find_flat(img, fp) if flat_cleaner else None
+    main = [c for c in fr.palette if c[3] >= 0.01] if fr is not None else []
     cols = ", ".join("%d,%d,%d" % (round(c[2] * 255), round(c[1] * 255), round(c[0] * 255))
                      for c in main[:5])
     # Only for covers that are mostly solid-colour artwork; a photo with a
     # few even patches would be posterised.
-    if fr.coverage >= 0.5 and 1 <= len(main) <= 8 and flat_cleaner:
+    if fr is None:
+        report.append("Flat colours: not checked - flat colour cleanup (Experimental) is off "
+                      "in Options; enable it there, or here for this scan.")
+    elif fr.coverage >= 0.5 and 1 <= len(main) <= 8:
         fp.enabled = True
         report.append(f"Flat colours: {fr.coverage * 100:.0f}% of the cover is solid colour "
                       f"({len(main)} main colours, R,G,B: {cols}); evening out "
                       "(Experimental).")
-    elif fr.coverage >= 0.5 and 1 <= len(main) <= 8:
-        report.append(f"Flat colours: {fr.coverage * 100:.0f}% of the cover is solid colour "
-                      f"({len(main)} main colours). Flat colour cleanup (Experimental) is off "
-                      "in Options; enable it there, or here for this scan.")
     elif fr.coverage >= 0.05:
         report.append(f"Flat colours: {fr.coverage * 100:.0f}% looks like solid colour - not "
                       "enough to be sure this is flat artwork. Enable 'Flat colour cleanup "

@@ -41,6 +41,8 @@ class Pipeline:
         self.defect_mask: Optional[np.ndarray] = None    # last mask actually used
         self.flat_mask: Optional[np.ndarray] = None      # pixels evened out by 'flat'
         self._progress: Progress = None
+        self._dust = None              # (image, settings, mask): the last dust detection
+        self._flat_found = None        # (image, settings, result): the last flat search
 
     # ---- user masks ------------------------------------------------------
     def masks_changed(self) -> None:
@@ -58,6 +60,30 @@ class Pipeline:
             self.heal_mask[:] = 0
             self.protect_mask[:] = 0
             self._mask_version += 1
+
+    def detect_dust(self, img: np.ndarray, sensitivity: float, max_size: float,
+                    dark: bool = True, bright: bool = True) -> np.ndarray:
+        """Dust mask of `img`, reused when the same image (the very same array,
+        e.g. a cached stage output) is asked for with the same settings: Auto
+        looks for dust and the defects stage then needs the same mask."""
+        args = (float(sensitivity), float(max_size), bool(dark), bool(bright))
+        if self._dust is not None and self._dust[0] is img and self._dust[1] == args:
+            return self._dust[2]
+        mask = _defects.detect_dust(img, *args)
+        self._dust = (img, args, mask)
+        return mask
+
+    def find_flat(self, img: np.ndarray, f) -> "_flat.FlatResult":
+        """Flat-colour regions of `img` for settings `f` (FlatParams), reused for
+        the very same image and settings: Auto searches, then the flat stage
+        evens out what was found. The result is only read, never changed."""
+        args = (float(f.tolerance), float(f.min_area), bool(f.unify), bool(f.crisp_only),
+                bool(f.pure_bw))
+        if self._flat_found is not None and self._flat_found[0] is img                 and self._flat_found[1] == args:
+            return self._flat_found[2]
+        res = _flat.find_flat_regions(img, *args)
+        self._flat_found = (img, args, res)
+        return res
 
     # ---- stages ----------------------------------------------------------
     def _geometry(self, img, p: Params):
@@ -90,8 +116,8 @@ class Pipeline:
             if d.glare:
                 out = _defects.remove_glare(out, d.glare_sensitivity, d.glare_strength)
             if d.dust_dark or d.dust_bright:
-                mask = _defects.detect_dust(out, d.sensitivity, d.max_size,
-                                            d.dust_dark, d.dust_bright)
+                mask = self.detect_dust(out, d.sensitivity, d.max_size,
+                                        d.dust_dark, d.dust_bright)
         # Hand-painted repairs and patches apply even when detection is off.
         mask = cv2.bitwise_or(mask, self.heal_mask)
         for x0, y0, x1, y1 in d.patches:
@@ -111,7 +137,8 @@ class Pipeline:
             return img
         out, self.flat_mask = _flat.flatten(
             img, f.tolerance, f.min_area, f.strength, f.unify, f.crisp_only,
-            f.fill_marks, f.pure_bw, f.clean_edges, protect=self.protect_mask)
+            f.fill_marks, f.pure_bw, f.clean_edges, result=self.find_flat(img, f),
+            protect=self.protect_mask)
         return out
 
     def _denoise(self, img, p: Params):
