@@ -128,7 +128,9 @@ CURRENT=""
 if [ -x "$PY" ]; then CURRENT="$("$PY" -c 'import platform; print(platform.python_version())' 2>/dev/null || true)"; fi
 if [ "$CURRENT" != "$PYTHON_VERSION" ]; then
   rm -rf "$DIR/venv"
-  "$UV" venv --python "$PYTHON_VERSION" "$DIR/venv"
+  # uv can miss a Python it has just unpacked ("Missing expected target directory"): once more
+  "$UV" venv --python "$PYTHON_VERSION" "$DIR/venv" || {
+    sleep 3; rm -rf "$DIR/venv"; "$UV" venv --python "$PYTHON_VERSION" "$DIR/venv"; }
 fi
 "$UV" pip install --python "$PY" --require-hashes -r "$DIR/app/requirements.lock"
 

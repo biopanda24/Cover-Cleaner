@@ -171,7 +171,16 @@ def _gpu_session():
     return _on_gpu_thread(_make_gpu_session)
 
 
+gpu_problem = ""            # why the GPU is not used although CUDA is installed
+
+
 def _make_gpu_session():
+    """The CUDA session, checked with one real inference. onnxruntime quietly
+    switches a session to the CPU when a CUDA kernel cannot run (e.g. with a
+    cuDNN version it does not work with) - about ten times slower while still
+    looking like the GPU. That is switched off here: if the GPU cannot run the
+    model, this returns None and the ordinary CPU path is used, honestly."""
+    global gpu_problem
     import onnxruntime as ort
     try:
         if hasattr(ort, "preload_dlls"):
@@ -181,8 +190,20 @@ def _make_gpu_session():
         so.log_severity_level = 3
         cuda = {"arena_extend_strategy": "kSameAsRequested"}
         sess = ort.InferenceSession(path, so, providers=[("CUDAExecutionProvider", cuda)])
-        return sess if "CUDAExecutionProvider" in sess.get_providers() else None
-    except Exception:
+        if hasattr(sess, "disable_fallback"):
+            sess.disable_fallback()
+        if "CUDAExecutionProvider" not in sess.get_providers():
+            gpu_problem = "onnxruntime could not start CUDA"
+            return None
+        sess.run(None, {"image": np.zeros((1, 3, SIZE, SIZE), np.float32),
+                        "mask": np.zeros((1, 1, SIZE, SIZE), np.float32)})
+        if "CUDAExecutionProvider" not in sess.get_providers():
+            gpu_problem = "the model fell back to the CPU"
+            return None
+        gpu_problem = ""
+        return sess
+    except Exception as exc:
+        gpu_problem = f"{type(exc).__name__}: {str(exc).strip().splitlines()[0][:200]}"
         return None
 
 
@@ -196,6 +217,10 @@ def _load():
         if sess is not None:
             _net, _gpu = sess, True
         else:
+            if gpu_problem:
+                import logging
+                logging.getLogger("covercleaner").warning(
+                    "GPU not used for ML inpainting (CPU instead): %s", gpu_problem)
             _net, _gpu = cv2.dnn.readNetFromONNX(model_path()), False
     return _net
 

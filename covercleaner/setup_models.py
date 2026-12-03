@@ -31,7 +31,10 @@ MODELS = [
      "text recognition (turning discs upright)"),
 ]
 # Tested together: cuDNN 9.2x fails to initialise with onnxruntime-gpu 1.23.
-GPU_PACKAGES = ["onnxruntime-gpu[cuda]==1.23.2", "nvidia-cudnn-cu12==9.10.2.21", "onnx"]
+# onnxruntime-gpu 1.26 is the newest with CUDA 12 builds (1.27+ need CUDA 13: NVIDIA driver
+# 580 or newer, and no GTX 10-series or older cards). cuDNN stays at 9.10: with 9.28 and
+# 9.29 onnxruntime cannot run LaMa's first convolution on the GPU and drops to the CPU.
+GPU_PACKAGES = ["onnxruntime-gpu[cuda]==1.26.0", "nvidia-cudnn-cu12==9.10.2.21", "onnx"]
 
 
 def models_dir() -> str:

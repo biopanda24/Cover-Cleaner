@@ -74,7 +74,12 @@ try {
     if (Test-Path $py) { $current = (& $py -c "import platform; print(platform.python_version())") }
     if ($current -ne $PythonVersion) {
         if (Test-Path "$InstallDir\venv") { Remove-Item -Recurse -Force "$InstallDir\venv" }
-        Run $uv @("venv", "--python", $PythonVersion, "$InstallDir\venv")
+        & $uv venv --python $PythonVersion "$InstallDir\venv"
+        if ($LASTEXITCODE -ne 0) {          # uv can miss a Python it has just unpacked: once more
+            Start-Sleep -Seconds 3
+            if (Test-Path "$InstallDir\venv") { Remove-Item -Recurse -Force "$InstallDir\venv" }
+            Run $uv @("venv", "--python", $PythonVersion, "$InstallDir\venv")
+        }
     }
     Run $uv @("pip", "install", "--python", $py, "--require-hashes", "-r", "$InstallDir\app\requirements.lock")
 

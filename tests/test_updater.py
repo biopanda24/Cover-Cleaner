@@ -259,3 +259,43 @@ def test_manifest_reads_bom(tmp_path, monkeypatch):
     (tmp_path / "install.json").write_bytes(b"\xef\xbb\xbf" + b'{"gpu": true}')
     monkeypatch.setattr(updater, "install_root", lambda: str(tmp_path))
     assert updater.manifest() == {"gpu": True}
+
+
+def test_helper_retries_uv_venv_once(tmp_path, monkeypatch):
+    """uv can report 'Missing expected target directory' right after it downloads
+    a Python; the helper tries `uv venv` once more instead of rolling back."""
+    root, new, py, uv = _layout_with_venv(tmp_path)
+    venv_calls = []
+
+    def flaky(c):
+        if c[1] == "venv":
+            venv_calls.append(c)
+            return len(venv_calls) == 1          # only the first attempt fails
+        return False
+    monkeypatch.setattr(update_helper.time, "sleep", lambda s: None)
+    _simulate(monkeypatch, have="3.10.6", fail_on=flaky)
+    assert update_helper.main(_helper_args(root, new, py, uv)) == 0
+    assert len(venv_calls) == 2 and (root / "venv" / "NEW").exists()
+
+
+def test_prune_pythons_handles_version_links(tmp_path):
+    pdir = tmp_path / "python"
+    old, new = pdir / "cpython-3.10.22-windows-x86_64-none", pdir / "cpython-3.14.10-windows-x86_64-none"
+    for d in (old, new):
+        d.mkdir(parents=True)
+    try:
+        os.symlink(old, pdir / "cpython-3.10-windows-x86_64-none", target_is_directory=True)
+        os.symlink(new, pdir / "cpython-3.14-windows-x86_64-none", target_is_directory=True)
+    except OSError:
+        pytest.skip("cannot create symlinks here")
+    update_helper._prune_pythons(str(tmp_path), "3.14.10")
+    assert sorted(os.listdir(pdir)) == ["cpython-3.14-windows-x86_64-none",
+                                        "cpython-3.14.10-windows-x86_64-none"]
+
+
+def test_helper_clears_leftover_environments(tmp_path, monkeypatch):
+    root, new, py, uv = _layout_with_venv(tmp_path, new_python="3.10.6")
+    (root / "venv.old" / "junk").mkdir(parents=True)          # left by an earlier update
+    _simulate(monkeypatch, have="3.10.6")
+    assert update_helper.main(_helper_args(root, new, py, uv)) == 0
+    assert not (root / "venv.old").exists()

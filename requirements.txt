@@ -6,6 +6,6 @@ truststore>=0.9           # HTTPS checks through the system certificate store
 # What Cover Cleaner needs. The exact tested versions installed by the
 # installers are in requirements.lock (written by installer/lock.py).
 # Optional, NVIDIA GPU for ML inpainting (see README; requirements-gpu.lock):
-#   onnxruntime-gpu[cuda]==1.23.2
-#   nvidia-cudnn-cu12==9.10.2.21
+#   onnxruntime-gpu[cuda]==1.26.0   (the newest with CUDA 12)
+#   nvidia-cudnn-cu12==9.10.2.21    (newer cuDNN makes LaMa fall back to the CPU)
 #   onnx

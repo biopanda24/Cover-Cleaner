@@ -3,6 +3,33 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.10.0 - 2026-12-02
+
+Python 3.14 and current libraries:
+
+- Cover Cleaner now runs on Python 3.14.10 (3.10 reached its end of life in
+  October 2026 and gets no more security fixes), with numpy 2.5.5, SciPy
+  1.18.1, OpenCV 5.1, PySide6 6.12.1 and onnxruntime-gpu 1.26.0. Updating
+  from an earlier version builds the new environment next to the old one
+  and switches over; GPU users download the GPU packages again (about
+  1.5 GB).
+- Results are unchanged: on 24 scans (covers, discs, 600 dpi photos) Auto
+  made the same choices and the images differ by less than 1/255, in both
+  pipelines. Processing is about 5-7 % faster.
+- GPU support stays on CUDA 12 (onnxruntime-gpu 1.26 is its last release;
+  1.27+ need CUDA 13, i.e. NVIDIA driver 580+ and no GTX 10-series or older
+  cards) and cuDNN 9.10 (with cuDNN 9.28 and 9.29 the model cannot run on
+  the GPU).
+- If the GPU cannot run the model, Cover Cleaner now uses the CPU openly
+  (and notes why in the log) instead of onnxruntime quietly running it on
+  the CPU about ten times slower while it looked like the GPU.
+- Installers and updates retry setting up Python once: uv sometimes fails
+  right after downloading a Python ("Missing expected target directory").
+- Updates tidy up reliably: a previous environment that could not be
+  deleted straight away (e.g. while antivirus scans it) is retried and
+  otherwise removed by the next update, and Pythons no longer used are
+  removed after any update (with uv's version links).
+
 ## 0.9.0 - 2026-12-02
 
 - Long edge limit for saving (*Options > Output > Long edge*, off by

@@ -106,7 +106,7 @@ From a source checkout, first-time setup with [uv](https://docs.astral.sh/uv/)
 Python, so upgrading the system Python does not break `.venv`):
 
 ```
-uv venv --managed-python --python 3.10.22 .venv
+uv venv --managed-python --python 3.14.10 .venv
 uv pip install --python .venv --require-hashes -r requirements.lock
 uv pip install --python .venv --require-hashes -r requirements-gpu.lock   (NVIDIA GPU, optional)
 uv pip install --python .venv pytest
@@ -155,7 +155,7 @@ default whenever the file is present.
 **GPU (optional, NVIDIA):** with ONNX Runtime's CUDA build installed,
 
 ```
-.venv\Scripts\python -m pip install "onnxruntime-gpu[cuda]==1.23.2" "nvidia-cudnn-cu12==9.10.2.21" onnx
+uv pip install --python .venv --require-hashes -r requirements-gpu.lock
 ```
 
 LaMa runs on the GPU, about 20 times faster than on the CPU. On first use

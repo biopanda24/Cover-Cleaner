@@ -126,17 +126,55 @@ def _wanted_python(target: str) -> str:
         return ""
 
 
+def _is_link(path: str) -> bool:
+    """A symlink or (Windows) junction: uv links e.g. cpython-3.14-... to the
+    cpython-3.14.10-... folder. (Runs on old Pythons too: no os.path.isjunction.)"""
+    if os.path.islink(path):
+        return True
+    try:
+        return bool(getattr(os.lstat(path), "st_file_attributes", 0) & 0x400)   # reparse point
+    except OSError:
+        return False
+
+
 def _prune_pythons(root: str, keep: str) -> None:
-    """Remove private Pythons other than `keep` (and the one running this)."""
+    """Remove private Pythons other than `keep` (and the one running this),
+    and uv's version links that point at removed ones."""
     pdir = os.path.join(root, "python")
-    if not os.path.isdir(pdir):
+    if not keep or not os.path.isdir(pdir):
         return
     running = os.path.realpath(sys.executable)
-    for name in os.listdir(pdir):
+    names = sorted(os.listdir(pdir), key=lambda n: _is_link(os.path.join(pdir, n)))
+    for name in names:                              # real folders first, then links
         path = os.path.join(pdir, name)
-        if (name.startswith("cpython-") and not name.startswith(f"cpython-{keep}-")
-                and not running.startswith(os.path.realpath(path) + os.sep)):
-            shutil.rmtree(path, ignore_errors=True)
+        if not name.startswith("cpython-"):
+            continue
+        if _is_link(path):
+            target = os.path.realpath(path)
+            if os.path.isdir(target):
+                continue                            # still points at a kept Python
+            try:
+                os.unlink(path)
+            except OSError:
+                try:
+                    os.rmdir(path)                  # a junction
+                except OSError:
+                    pass
+            continue
+        if name.startswith(f"cpython-{keep}-") or running.startswith(os.path.realpath(path) + os.sep):
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+
+
+def _remove_dir(root: str, path: str) -> None:
+    """Delete a folder, retrying while files are still being released; log if
+    it stays (the next update tries again)."""
+    if not os.path.exists(path):
+        return
+    try:
+        _retry(lambda: shutil.rmtree(path))
+    except OSError as exc:
+        _log(root, f"could not remove {path} yet ({exc}); the next update tries again")
 
 
 def _relaunch(a, target: str) -> None:
@@ -205,6 +243,8 @@ def run(a) -> int:
     venv_new, venv_old = venv + ".new", venv + ".old"
     swapped = venv_swapped = installing_in_place = False
     want = ""
+    for leftover in (venv_new, venv_old):           # from an update that could not tidy up
+        _remove_dir(a.root, leftover)
     try:
         if os.path.exists(backup):
             _retry(lambda: shutil.rmtree(backup))
@@ -222,7 +262,12 @@ def run(a) -> int:
             if want and have and want != have and _has_uv(a):
                 _log(a.root, f"new Python {want} (was {have}): building a new environment")
                 shutil.rmtree(venv_new, ignore_errors=True)
-                _run(a, [a.uv, "venv", "--python", want, venv_new])
+                try:
+                    _run(a, [a.uv, "venv", "--python", want, venv_new])
+                except RuntimeError:            # uv can miss a Python it has just unpacked
+                    time.sleep(3)
+                    shutil.rmtree(venv_new, ignore_errors=True)
+                    _run(a, [a.uv, "venv", "--python", want, venv_new])
                 new_py = os.path.join(venv_new, os.path.relpath(os.path.abspath(a.python), venv))
                 _install_requirements(a, target, new_py)
                 if os.path.exists(venv_old):
@@ -245,8 +290,9 @@ def run(a) -> int:
             json.dump(info, fh, indent=2)
         shutil.rmtree(backup, ignore_errors=True)
         if venv_swapped:
-            shutil.rmtree(venv_old, ignore_errors=True)
-            _prune_pythons(a.root, want)
+            _remove_dir(a.root, venv_old)
+        if not a.no_install:
+            _prune_pythons(a.root, info.get("python_version") or "")
         _log(a.root, f"updated to {a.version}")
         ok = 0
     except Exception as exc:                            # roll back

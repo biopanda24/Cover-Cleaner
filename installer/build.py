@@ -238,7 +238,11 @@ def main(argv=None) -> int:
         if w.endswith(".zip") and not a.windows_zip:
             print("  (Inno Setup not found: built the zip installer instead of a setup .exe)")
     for p in made:
-        print(f"  {os.path.relpath(p, ROOT)}  {os.path.getsize(p) / 1e6:.1f} MB")
+        try:
+            shown = os.path.relpath(p, ROOT)
+        except ValueError:                          # another drive
+            shown = p
+        print(f"  {shown}  {os.path.getsize(p) / 1e6:.1f} MB")
     return 0
 
 
