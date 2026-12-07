@@ -7,7 +7,7 @@ of similar blobs (small print, patterns) are rejected.  Accepted specks are
 inpainted from their surroundings.
 
 Glare: light reflected by glossy or creased paper adds a neutral veil on
-top of the picture.  It shows up as a soft bump in the darkest colour
+top of the picture.  It shows up as a soft bump in the darkest color
 channel.  Instead of painting over it, the veil is subtracted, which keeps
 the picture detail underneath.
 """
@@ -86,7 +86,7 @@ def dust_components(img: np.ndarray, sensitivity: float = 0.5, max_size_pct: flo
         uniform = float((dev < max(0.05, 0.35 * contrast)).mean())
         if uniform < 0.92:
             continue
-        # 2. Is the wider neighbourhood flat too?  A speck on a solid colour
+        # 2. Is the wider neighbourhood flat too?  A speck on a solid color
         #    is certainly dirt; a bright dot inside a photo may be a catch
         #    light or a reflection that belongs to the picture.
         gw = int(3 * size) + 12
@@ -115,7 +115,7 @@ def detect_dust(img: np.ndarray, sensitivity: float = 0.5, max_size_pct: float =
     h, w = img.shape[:2]
     max_px = max(4.0, min(h, w) * max_size_pct / 100.0)
     labels, found = dust_components(img, sensitivity, max_size_pct, dark, bright)
-    # Up to sensitivity 0.75 only specks on flat colour are trusted; above
+    # Up to sensitivity 0.75 only specks on flat color are trusted; above
     # that, isolated dots inside pictures are removed as well.
     anywhere = sensitivity >= 0.75
     keep = np.zeros(int(labels.max()) + 1, bool)

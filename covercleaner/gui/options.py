@@ -141,15 +141,15 @@ class OptionsDialog(QDialog):
 
         # ---- Auto --------------------------------------------------------
         f = _form(tabs, "Auto")
-        self.flat = QCheckBox(f"Use flat colour cleanup when flat sections are detected "
+        self.flat = QCheckBox(f"Use flat color cleanup when flat sections are detected "
                               f"{EXPERIMENTAL}")
         self.flat.setChecked(self._s.flat_cleaner)
-        self.flat.setToolTip("Covers that are mostly solid-colour artwork get every flat "
-                             "section painted with its one colour and clean edges between "
+        self.flat.setToolTip("Covers that are mostly solid-color artwork get every flat "
+                             "section painted with its one color and clean edges between "
                              "them. Still experimental: check the results.")
         f.addRow(self.flat)
         f.addRow(_note("Off: Auto reports flat sections but leaves them as scanned; "
-                       "flat colour cleanup can still be switched on for a single scan in "
+                       "flat color cleanup can still be switched on for a single scan in "
                        "the Fixes panel."))
         f.addRow(QLabel("<b>Crop rules</b>"))
         r = self._s.rules

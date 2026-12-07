@@ -28,7 +28,7 @@ def test_detail_kept_and_aliasing_filtered():
     assert _response(0.8) < 0.05
 
 
-def test_flat_colour_unchanged():
+def test_flat_color_unchanged():
     img = np.full((90, 60, 3), 0.25, np.float32)
     assert np.allclose(downscale(img, 20, 30), 0.25, atol=1e-5)
 

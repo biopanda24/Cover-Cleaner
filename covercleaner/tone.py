@@ -1,4 +1,4 @@
-"""Tone / colour restoration, denoising and sharpening."""
+"""Tone / color restoration, denoising and sharpening."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -30,14 +30,14 @@ def analyze_tone(img: np.ndarray) -> ToneAnalysis:
     if len(dark):
         b = np.median(dark, axis=0)
         # Only when the cover really contains neutral (near) black ink;
-        # dark coloured ink must not be pushed to black.
+        # dark colored ink must not be pushed to black.
         if b.max() < 0.22 and float(b.max() - b.min()) < 0.045:
             res.black = [float(x * 0.9) for x in b]
             res.has_black = True
     if len(light):
         wv = np.median(light, axis=0)
         # Only when the lightest area is plausibly bare paper: bright and
-        # nearly neutral.  A coloured cover without white keeps its levels.
+        # nearly neutral.  A colored cover without white keeps its levels.
         if wv.min() > 0.86 and float(wv.max() - wv.min()) < 0.045:
             res.white = [float(min(1.0, x * 1.005)) for x in wv]
             res.has_white = True
@@ -80,7 +80,7 @@ def apply_tone(img: np.ndarray, black, white, gamma: float = 1.0, saturation: fl
 
 
 def denoise(img: np.ndarray, strength: float = 0.3, chroma: float = 0.5) -> np.ndarray:
-    """Edge-preserving smoothing, stronger on colour than on brightness."""
+    """Edge-preserving smoothing, stronger on color than on brightness."""
     if strength <= 0 and chroma <= 0:
         return img
     ycc = cv2.cvtColor(img, cv2.COLOR_BGR2YCrCb)

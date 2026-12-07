@@ -75,7 +75,7 @@ class Pipeline:
         return mask
 
     def find_flat(self, img: np.ndarray, f) -> "_flat.FlatResult":
-        """Flat-colour regions of `img` for settings `f` (FlatParams), reused for
+        """Flat-color regions of `img` for settings `f` (FlatParams), reused for
         the very same image and settings: Auto searches, then the flat stage
         evens out what was found. The result is only read, never changed."""
         args = (float(f.tolerance), float(f.min_area), bool(f.unify), bool(f.crisp_only),

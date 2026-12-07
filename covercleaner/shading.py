@@ -4,7 +4,7 @@ Paper that does not lie flat (a booklet near its spine, a curled insert)
 gets darker towards the lifted edge.  The picture content is unknown, but a
 shadow has a recognisable signature: moving one pixel towards the edge, the
 brightness of *most* pixels changes by the same small factor, equally in
-all three colour channels.  The median of pixel-to-pixel log differences
+all three color channels.  The median of pixel-to-pixel log differences
 along the edge therefore measures the shadow while ignoring picture detail,
 and integrating it gives the falloff profile to divide out.
 """

@@ -7,7 +7,7 @@ cover the strip within ~0.5 mm of the edge is compared with the paper
 just behind it (0.6-1.3 mm in) is back to normal - printing that runs off
 the edge stays dark further in and is not taken for a staple.
 
-Each staple is then either filled in (it sits on solid colour) or the side
+Each staple is then either filled in (it sits on solid color) or the side
 is cropped just past it (it sits on picture).
 """
 from __future__ import annotations
@@ -26,7 +26,7 @@ class Staple:
     side: int                     # 0 top, 1 right, 2 bottom, 3 left
     box: tuple                    # x0, y0, x1, y1 in the image
     depth: float                  # px from the edge to the staple's inner side
-    solid: bool                   # surrounded by solid colour
+    solid: bool                   # surrounded by solid color
 
 
 @dataclass

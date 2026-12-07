@@ -1,7 +1,7 @@
 """ML backend: LaMa inpainting (Resolution-robust Large Mask Inpainting).
 
-The traditional pipeline fills defects by diffusing the surrounding colours
-inwards (Telea), which is exact on flat colour but smears texture.  LaMa is
+The traditional pipeline fills defects by diffusing the surrounding colors
+inwards (Telea), which is exact on flat color but smears texture.  LaMa is
 a neural network trained to continue texture and structure through a hole,
 so repairs inside photos, hair, fabric or patterns look natural.
 
@@ -255,7 +255,7 @@ def inpaint(img: np.ndarray, mask: np.ndarray,
         return img
     h, w = img.shape[:2]
     todo = (mask > 0).astype(np.uint8)
-    # Holes surrounded by flat colour are filled exactly by plain diffusion;
+    # Holes surrounded by flat color are filled exactly by plain diffusion;
     # the network is only better where there is texture or structure.
     n, labels, stats, _ = cv2.connectedComponentsWithStats(todo, 8)
     near = cv2.dilate(labels.astype(np.float32), np.ones((13, 13), np.uint8))

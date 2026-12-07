@@ -127,28 +127,28 @@ GROUPS = [
      []),
     ("defects", "Dust, specks and glare",
      "Finds isolated specks and inpaints them. Paint with the Heal brush to fix anything missed.",
-     [("sensitivity", "Dust sensitivity", 0, 1, 2, "Up to 0.75 only specks on flat colour are "
+     [("sensitivity", "Dust sensitivity", 0, 1, 2, "Up to 0.75 only specks on flat color are "
        "removed; above that also isolated dots inside pictures."),
       ("max_size", "Max speck size %", 0.1, 2, 2, "Largest speck, as % of the cover's short side."),
       ("glare_sensitivity", "Glare sensitivity", 0, 1, 2, ""),
       ("glare_strength", "Glare strength", 0, 1.5, 2, "")],
      [("dust_dark", "Dark specks"), ("dust_bright", "Light specks"), ("glare", "Glare")]),
-    ("flat", f"Flat colour cleanup {EXPERIMENTAL}",
+    ("flat", f"Flat color cleanup {EXPERIMENTAL}",
      "Experimental. Auto only switches it on when Options > Auto allows it. "
-     "Paints areas that were one solid colour in the artwork (backgrounds, stripes, "
-     "lettering) with a single even colour. Use the Protect brush to exclude a spot.",
+     "Paints areas that were one solid color in the artwork (backgrounds, stripes, "
+     "lettering) with a single even color. Use the Protect brush to exclude a spot.",
      [("tolerance", "Tolerance", 0.01, 0.2, 3, "How uneven an area may be and still count as "
-       "one flat colour. Raise it if blotchy areas are not evened out; lower it if "
+       "one flat color. Raise it if blotchy areas are not evened out; lower it if "
        "gradients or photos get flattened."),
-      ("min_area", "Min area %", 0.005, 1, 3, "Smallest area that can start a flat colour."),
+      ("min_area", "Min area %", 0.005, 1, 3, "Smallest area that can start a flat color."),
       ("strength", "Strength", 0, 1, 2, ""),
       ("fill_marks", "Absorb marks %", 0, 2, 2, "Also paint over enclosed marks up to this "
        "size (% of the short side). Beware: small print inside a flat area is a 'mark' too.")],
-     [("unify", "Unify colours"), ("crisp_only", "Artwork only"),
+     [("unify", "Unify colors"), ("crisp_only", "Artwork only"),
       ("pure_bw", "Pure black/white"), ("clean_edges", "Clean edges")]),
     ("denoise", "Denoise", "Edge-preserving smoothing of scanner / paper grain.",
-     [("strength", "Strength", 0, 1, 2, ""), ("chroma", "Colour noise", 0, 1, 2, "")], []),
-    ("tone", "Tone and colour", "Restores ink black, paper white and colour.",
+     [("strength", "Strength", 0, 1, 2, ""), ("chroma", "Color noise", 0, 1, 2, "")], []),
+    ("tone", "Tone and color", "Restores ink black, paper white and color.",
      [("gamma", "Midtones", 0.5, 2, 2, ""), ("contrast", "Contrast", -1, 1, 2, ""),
       ("saturation", "Saturation", 0, 2, 2, ""), ("temperature", "Temperature", -1, 1, 2, ""),
       ("tint", "Tint", -1, 1, 2, "")], []),
@@ -442,7 +442,7 @@ class MainWindow(QMainWindow):
                 for text, target in (("Pick black", "black"), ("Pick white / grey", "white")):
                     b = QPushButton(text)
                     b.setToolTip("Then click a spot in the result that should be neutral "
-                                 + ("black" if target == "black" else "white (removes colour cast)"))
+                                 + ("black" if target == "black" else "white (removes color cast)"))
                     b.clicked.connect(lambda _=False, t=target: self._start_pick(t))
                     row.addWidget(b)
                 lay.addLayout(row)

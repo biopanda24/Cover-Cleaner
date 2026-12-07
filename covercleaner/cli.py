@@ -394,7 +394,7 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--gpu", action=argparse.BooleanOptionalAction, default=None,
                    help="run ML inpainting on the GPU when available")
     a.add_argument("--flat", action=argparse.BooleanOptionalAction, default=None,
-                   help="(Experimental) flat colour cleanup when flat sections are detected")
+                   help="(Experimental) flat color cleanup when flat sections are detected")
     a.add_argument("--dpi", type=float, default=None,
                    help="DPI to assume for scans that store none")
     a.add_argument("-j", "--jobs", type=int, default=None,

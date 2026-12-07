@@ -25,7 +25,7 @@ def auto_params(source: np.ndarray, progress: Progress = None,
                 scale: float = 1.0) -> tuple[Params, list[str]]:
     """Return (Params, human readable report) for a scan.
 
-    `flat_cleaner` lets Auto switch on the (Experimental) flat colour
+    `flat_cleaner` lets Auto switch on the (Experimental) flat color
     cleanup when it finds flat artwork; `rules` (settings.AutoRules) switches
     individual crop rules off; `scale` is the output resize factor.
     """
@@ -102,7 +102,7 @@ def auto_params(source: np.ndarray, progress: Progress = None,
                           "use the rotate buttons if needed.")
 
     elif det.has_background and g.rotate90 == 0 and getattr(rules, "staples", True):
-        # Staples at a booklet's spine: fill them in on solid colour, else
+        # Staples at a booklet's spine: fill them in on solid color, else
         # trim that side just past them.
         # where an edge was not seen (placed from the jacket size), the paper
         # edge - and the staples on it - may lie a little inside the crop
@@ -113,7 +113,7 @@ def auto_params(source: np.ndarray, progress: Progress = None,
             side = geometry.SIDE_NAMES[st.side]
             if all(s.solid for s in st.staples):
                 p.defects.patches = [list(s.box) for s in st.staples]
-                report.append(f"Staples: {len(st.staples)} at the {side} edge on solid colour; "
+                report.append(f"Staples: {len(st.staples)} at the {side} edge on solid color; "
                               "filled in.")
             else:
                 cut = int(np.ceil(max(s.depth for s in st.staples))) + 2
@@ -177,8 +177,8 @@ def auto_params(source: np.ndarray, progress: Progress = None,
         report.append("Glare: none detected.")
     img = pipe.run(p, upto="defects")
 
-    # ---- 5. flat colour areas ----------------------------------------------
-    step("Looking for flat colour areas", 0.7)
+    # ---- 5. flat color areas ----------------------------------------------
+    step("Looking for flat color areas", 0.7)
     fp = p.flat
     # Only when the cleaner is on: the search is one of Auto's slowest steps,
     # and switching the fix on by hand runs its own search anyway.
@@ -186,22 +186,22 @@ def auto_params(source: np.ndarray, progress: Progress = None,
     main = [c for c in fr.palette if c[3] >= 0.01] if fr is not None else []
     cols = ", ".join("%d,%d,%d" % (round(c[2] * 255), round(c[1] * 255), round(c[0] * 255))
                      for c in main[:5])
-    # Only for covers that are mostly solid-colour artwork; a photo with a
+    # Only for covers that are mostly solid-color artwork; a photo with a
     # few even patches would be posterised.
     if fr is None:
-        report.append("Flat colours: not checked - flat colour cleanup (Experimental) is off "
+        report.append("Flat colors: not checked - flat color cleanup (Experimental) is off "
                       "in Options; enable it there, or here for this scan.")
     elif fr.coverage >= 0.5 and 1 <= len(main) <= 8:
         fp.enabled = True
-        report.append(f"Flat colours: {fr.coverage * 100:.0f}% of the cover is solid colour "
-                      f"({len(main)} main colours, R,G,B: {cols}); evening out "
+        report.append(f"Flat colors: {fr.coverage * 100:.0f}% of the cover is solid color "
+                      f"({len(main)} main colors, R,G,B: {cols}); evening out "
                       "(Experimental).")
     elif fr.coverage >= 0.05:
-        report.append(f"Flat colours: {fr.coverage * 100:.0f}% looks like solid colour - not "
-                      "enough to be sure this is flat artwork. Enable 'Flat colour cleanup "
+        report.append(f"Flat colors: {fr.coverage * 100:.0f}% looks like solid color - not "
+                      "enough to be sure this is flat artwork. Enable 'Flat color cleanup "
                       "(Experimental)' if it is.")
     else:
-        report.append("Flat colours: none found (photographic cover); skipped.")
+        report.append("Flat colors: none found (photographic cover); skipped.")
     img = pipe.run(p, upto="flat")
 
     # ---- 6. noise, tone, sharpening ----------------------------------------

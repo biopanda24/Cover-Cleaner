@@ -23,7 +23,7 @@ def to_pixmap(img: np.ndarray) -> QPixmap:
 
 
 def mask_pixmap(layers: list[tuple[np.ndarray, tuple[int, int, int]]], alpha: int = 150) -> QPixmap:
-    """Coloured translucent overlay from one or more uint8 masks (r, g, b)."""
+    """Colored translucent overlay from one or more uint8 masks (r, g, b)."""
     h, w = layers[0][0].shape[:2]
     rgba = np.zeros((h, w, 4), np.uint8)
     for mask, (r, g, b) in layers:

@@ -10,12 +10,12 @@ from covercleaner.params import Params
 from covercleaner.pipeline import Pipeline
 
 
-def _text(img, text, org, scale, colour, thick):
+def _text(img, text, org, scale, color, thick):
     """cv2.putText only draws on 8-bit images; composite it onto a float one."""
     m = np.zeros(img.shape[:2], np.uint8)
     cv2.putText(m, text, org, cv2.FONT_HERSHEY_DUPLEX, scale, 255, thick, cv2.LINE_AA)
     a = (m.astype(np.float32) / 255.0)[:, :, None]
-    img[:] = img * (1 - a) + np.float32(colour) * a
+    img[:] = img * (1 - a) + np.float32(color) * a
 
 
 def make_cover(size=900, seed=0):
@@ -149,7 +149,7 @@ def test_worn_edge_is_trimmed_but_printed_edge_stripe_is_kept():
     wear = (0.85 * (1 - x / 10) ** 1.2)[None, :, None]
     cream = np.float32([0.80, 0.90, 0.97])
     cover[:, :10] = cover[:, :10] * (1 - wear) + cream * wear
-    # right: a printed stripe of even colour running along the edge
+    # right: a printed stripe of even color running along the edge
     cover[:, -10:] = (0.6, 0.2, 0.1)
     scan, truth = place_on_scanner(cover, angle=0.0, shadow=False)
     det = geometry.detect_cover(scan)
@@ -264,7 +264,7 @@ def test_screen_detection_and_descreen():
     assert not descreen.analyze_screen(clean).found       # no false alarm
 
 
-def test_dust_on_flat_colour_is_removed_and_detail_kept():
+def test_dust_on_flat_color_is_removed_and_detail_kept():
     img = np.full((700, 700, 3), (0.1, 0.25, 0.9), np.float32)
     _text(img, "small print 123", (60, 350), 0.6, 1.0, 1)
     clean = img.copy()
@@ -300,8 +300,8 @@ def test_tone_references():
     assert ta.has_black and ta.has_white
     out = tone.apply_tone(img, ta.black, ta.white)
     assert out.min() < 0.02 and out.max() > 0.98
-    coloured = np.full((400, 400, 3), (0.8, 0.5, 0.9), np.float32)   # no black, no white
-    tb = tone.analyze_tone(coloured)
+    colored = np.full((400, 400, 3), (0.8, 0.5, 0.9), np.float32)   # no black, no white
+    tb = tone.analyze_tone(colored)
     assert not tb.has_black and not tb.has_white
 
 
@@ -338,7 +338,7 @@ def test_params_roundtrip_and_cache():
 
 
 def _poster(size=700):
-    """Flat artwork: two colours, a dark logo, plus a smooth photo-like gradient."""
+    """Flat artwork: two colors, a dark logo, plus a smooth photo-like gradient."""
     img = np.empty((size, size, 3), np.float32)
     img[:] = (0.88, 0.74, 0.97)
     cv2.rectangle(img, (120, 120), (480, 480), (0.93, 0.86, 0.98), -1)
@@ -349,7 +349,7 @@ def _poster(size=700):
     return img
 
 
-def test_flat_colour_cleanup_restores_solid_areas_and_keeps_gradients():
+def test_flat_color_cleanup_restores_solid_areas_and_keeps_gradients():
     clean = _poster()
     rng = np.random.default_rng(5)
     blotch = cv2.GaussianBlur(rng.normal(0, 1, clean.shape[:2]).astype(np.float32), (0, 0), 25)
@@ -361,7 +361,7 @@ def test_flat_colour_cleanup_restores_solid_areas_and_keeps_gradients():
     assert res.coverage > 0.5
     out, mask = flat.flatten(scan, result=res)
     bg = out[20:100, 20:680].reshape(-1, 3)
-    assert np.ptp(bg, axis=0).max() < 1e-4, "background is not one even colour"
+    assert np.ptp(bg, axis=0).max() < 1e-4, "background is not one even color"
     assert np.ptp(out[150, 140:460], axis=0).max() < 1e-4         # inner panel too
     letter = out[250:350, 150:470]
     assert (letter.max(axis=2) < 0.01).mean() > 0.15, "logo not snapped to pure black"
@@ -395,7 +395,7 @@ def test_ml_inpainting_beats_diffusion_on_structure_and_matches_on_flat():
     err_ml = np.abs(ml.inpaint(img, mask) - img)[sel].mean()
     err_td = np.abs(defects.inpaint(img, mask) - img)[sel].mean()
     assert err_ml < 0.6 * err_td, (err_ml, err_td)
-    # flat colour: routed to plain diffusion, which is exact
+    # flat color: routed to plain diffusion, which is exact
     flat_img = np.full((300, 300, 3), (0.2, 0.5, 0.9), np.float32)
     m2 = np.zeros((300, 300), np.uint8)
     cv2.circle(m2, (150, 150), 10, 255, -1)
@@ -419,7 +419,7 @@ def _stapled(picture: bool):
     from covercleaner import staples  # noqa: F401
     n = 900
     img = np.full((n, n, 3), (0.86, 0.95, 0.97), np.float32)
-    if picture:                              # colour changing along the spine
+    if picture:                              # color changing along the spine
         y = np.arange(n, dtype=np.float32)[:, None, None]
         img = img * (0.88 + 0.12 * np.sin(y / 30.0)) * np.ones((1, n, 1), np.float32)
     for y in (int(0.2 * n), int(0.78 * n)):
@@ -427,7 +427,7 @@ def _stapled(picture: bool):
     return img
 
 
-def test_staples_found_and_filled_on_solid_colour():
+def test_staples_found_and_filled_on_solid_color():
     from covercleaner import staples
     img = _stapled(picture=False)
     r = staples.detect(img, dpi=300)

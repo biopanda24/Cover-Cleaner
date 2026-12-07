@@ -83,18 +83,18 @@ class DefectParams:
     glare_strength: float = 1.0
     glare_sensitivity: float = 0.5
     # Boxes [x0, y0, x1, y1] (geometry output pixels) always repaired, e.g.
-    # staples on solid colour.  Applied even when detection is off.
+    # staples on solid color.  Applied even when detection is off.
     patches: list = field(default_factory=list)
 
 
 @dataclass
 class FlatParams:
-    """Even out areas that were one solid colour in the original artwork."""
+    """Even out areas that were one solid color in the original artwork."""
     enabled: bool = False
     tolerance: float = 0.06   # how much a region may vary and still be "flat"
     min_area: float = 0.05    # smallest region, % of the image area
     strength: float = 1.0
-    unify: bool = True        # same colour everywhere -> one palette colour
+    unify: bool = True        # same color everywhere -> one palette color
     crisp_only: bool = True   # only regions with crisp, artwork-like outlines
     pure_bw: bool = True      # near-black -> black, near-white -> white
     clean_edges: bool = True  # rebuild anti-aliased edges between flat areas
@@ -105,7 +105,7 @@ class FlatParams:
 class DenoiseParams:
     enabled: bool = False
     strength: float = 0.3     # 0..1
-    chroma: float = 0.5       # extra smoothing of colour noise, 0..1
+    chroma: float = 0.5       # extra smoothing of color noise, 0..1
 
 
 @dataclass

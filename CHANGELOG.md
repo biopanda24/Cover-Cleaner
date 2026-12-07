@@ -3,6 +3,14 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.12.1 - 2026-12-06
+
+- The README is rewritten: shorter, covering installing, using the editor,
+  Auto, the ML pipeline, the command line and development.
+- American spelling: "colour" is now "color" everywhere, including the
+  editor (*Flat color cleanup*, *Unify colors*, *Tone and color*), Auto's
+  report and the command-line help. Saved settings are unaffected.
+
 ## 0.12.0 - 2026-12-03
 
 - **Save workflows:** *Options > Output* now holds a list of outputs, each
@@ -65,14 +73,14 @@ Fixes from a code review:
 
 Faster Auto, same results: on 24 scans (covers, discs, 600 dpi photos) Auto
 took 39% less time (12.3 s -> 7.5 s per scan), with the same choices and
-bit-identical images; with flat colour cleanup on, 27% less.
+bit-identical images; with flat color cleanup on, 27% less.
 
-- With flat colour cleanup (Experimental) off - the default - Auto no
-  longer searches for flat colour areas at all (before, it searched only
+- With flat color cleanup (Experimental) off - the default - Auto no
+  longer searches for flat color areas at all (before, it searched only
   to write a line in the report). Switching the fix on for a scan still
   finds them.
 - Dust is looked for once per scan instead of twice (Auto's check and the
-  repair used the same image and settings), and flat colour areas once
+  repair used the same image and settings), and flat color areas once
   instead of twice when the cleaner is on.
 - Straightening maps are computed about 9 times faster, and the edge
   fitting of cover detection about 3 times faster (vectorised), both with
@@ -288,8 +296,8 @@ Fixes from a code review:
 - Editor: files dropped from different drives together open correctly.
 - Scan resolution is read from TIFF files and from JPEG Exif data, and
   JFIF resolutions in dots per cm are converted.
-- Flat colour cleanup: much faster and lighter with many colours (22
-  colours: 21 s -> 4 s on a test image); results unchanged.
+- Flat color cleanup: much faster and lighter with many colors (22
+  colors: 21 s -> 4 s on a test image); results unchanged.
 - Options file: an unreadable value only resets that one option, and
   text like "false" is read correctly.
 - No console window flashes when checking GPU memory; tiny images no
@@ -319,14 +327,14 @@ Fixes from a code review:
   (.json) with results, output scale; default pipeline, GPU on/off, scans
   processed at once, fallback DPI; switches for the Auto crop rules; model
   file status; credits.
-- Flat colour cleanup is marked Experimental and is off by default in
-  Auto; switch it on in Options ("Use flat colour cleanup when flat sections
+- Flat color cleanup is marked Experimental and is off by default in
+  Auto; switch it on in Options ("Use flat color cleanup when flat sections
   are detected"), or for one scan in the editor.
 - Help > About shows the version and credits.
 - The editor's batch runs several scans at once.
 - Everything before this release: crop, deskew and rectangle fit; white
   borders, one-sided strips, items under the jacket, standard sizes;
-  staples; descreen, shading, dust and glare; flat colour cleanup with
+  staples; descreen, shading, dust and glare; flat color cleanup with
   sections, pockets and clean edges; tone and sharpening; discs levelled
   and turned upright by their text; ML inpainting (LaMa) on the GPU;
   parallel command-line batch.

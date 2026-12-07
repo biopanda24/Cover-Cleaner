@@ -2,7 +2,7 @@
 
 Detection works in two passes:
 
-1. Coarse: the scanner background (lid) colour is estimated from the image
+1. Coarse: the scanner background (lid) color is estimated from the image
    border, everything that differs from it is collected, and a rotated
    bounding rectangle is fitted.
 2. Fine: for each side of that rectangle a band of the full-resolution image
@@ -96,18 +96,18 @@ def _border_strips(a: np.ndarray, m: int) -> dict:
 
 
 def _background_model(small: np.ndarray, m: int, off=()):
-    """Per-pixel estimate of the scanner background (lid) colour.
+    """Per-pixel estimate of the scanner background (lid) color.
 
     The lid is not always evenly lit: where it does not lie flat, e.g. lifted
     by a booklet's spine, a whole side of the scan can be several levels
-    darker than the rest.  Each image border gives a colour profile along
+    darker than the rest.  Each image border gives a color profile along
     that side (median filtered, so dust and small objects drop out); inside
     the image the four profiles are blended by inverse squared distance, so
-    every pixel is compared with the lid colour of its nearest side.
+    every pixel is compared with the lid color of its nearest side.
     Borders listed in `off` are covered by the cover itself (it runs past
-    the edge of the scan) and only contribute the overall lid colour.
+    the edge of the scan) and only contribute the overall lid color.
 
-    Returns (global background colour, model image).
+    Returns (global background color, model image).
     """
     sh, sw = small.shape[:2]
     strips = _border_strips(small, m)
@@ -119,8 +119,8 @@ def _background_model(small: np.ndarray, m: int, off=()):
             return np.tile(glob.astype(np.float32), (length, 1))
         k = max(3, int(0.08 * length) | 1)
         prof = median_filter(values, size=(k, 1), mode="nearest")
-        # Far from the overall lid colour = the cover itself reaches the
-        # image edge here; fall back to the overall colour.
+        # Far from the overall lid color = the cover itself reaches the
+        # image edge here; fall back to the overall color.
         far = np.abs(prof - glob).max(axis=1) > 0.10
         prof[far] = glob
         return prof.astype(np.float32)
@@ -269,7 +269,7 @@ def _pick_edges(band: np.ndarray, o: np.ndarray, sens: float = 1.0):
     lid lifted by a booklet spine change the brightness gradually over tens
     to hundreds of pixels.  Each monotone transition is taken as a whole
     (ramp plus the step at its end) and located at its steepest point; it
-    counts only if that point changes the colour visibly within +-4 px.
+    counts only if that point changes the color visibly within +-4 px.
     """
     # Texture along the edge, measured before averaging along it: halftone
     # print varies from dot to dot, a shadow on the lid is uniform.
@@ -280,7 +280,7 @@ def _pick_edges(band: np.ndarray, o: np.ndarray, sens: float = 1.0):
     dl = np.gradient(lum, axis=1)
     dc = np.gradient(band, axis=1)
     mag = np.sqrt((dc ** 2).sum(axis=2))
-    g = np.where(dl >= 0, mag, -mag)                     # signed colour gradient
+    g = np.where(dl >= 0, mag, -mag)                     # signed color gradient
     outer = g[:, : max(4, g.shape[1] // 4)]
     noise = 1.4826 * np.median(np.abs(outer - np.median(outer)))
     thr = max(6.0 * noise, 0.010) / sens
@@ -292,7 +292,7 @@ def _pick_edges(band: np.ndarray, o: np.ndarray, sens: float = 1.0):
     gs = cv2.blur(g.astype(np.float32), (9, 1))         # smoothed across the edge
 
     def step(r, p, k):
-        """Colour difference between the k px after and the k px before p."""
+        """Color difference between the k px after and the k px before p."""
         a0, a1 = max(0, p - k), p
         b0, b1 = p + 1, min(ncol, p + 1 + k)
         if a1 <= a0 or b1 <= b0:
@@ -458,13 +458,13 @@ LID_TEXTURE = 0.004     # high-frequency level: bare lid < ~0.0025, print > ~0.0
 
 
 def _tint_edge(band: np.ndarray, o: np.ndarray, s: np.ndarray, chunks: int = 12):
-    """Find a paper edge by colour, ignoring brightness.
+    """Find a paper edge by color, ignoring brightness.
 
     The lid is neutral grey however it is shaded (a lid lifted by a booklet
     spine fades from white to grey over hundreds of pixels), while paper -
     even "white" cover stock - has a tint.  The band is averaged along the
-    side in chunks; in each, brightness is removed (each colour minus the
-    pixel's mean) and the outermost point from which the colour stays away
+    side in chunks; in each, brightness is removed (each color minus the
+    pixel's mean) and the outermost point from which the color stays away
     from the lid's for 15 px is taken.  The chunks must agree on a straight
     line.  Returns (coef, confidence) like _fit_side, or None.
     """
@@ -581,33 +581,33 @@ def _on_image_border(a, b, w, h, tol=4.0) -> bool:
             or max(a[1], b[1]) < tol or min(a[1], b[1]) > h - 1 - tol)
 
 
-def _cut_looks_like_lid(band, o, s, coef, lid_colour) -> bool:
+def _cut_looks_like_lid(band, o, s, coef, lid_color) -> bool:
     """Is everything between the rough line (offset 0) and a newly found edge
     further inside plain scanner lid?  Printed picture has halftone or
-    colour; the lid is smooth and close to the background colour."""
+    color; the lid is smooth and close to the background color."""
     edge = np.polyval(coef, s)[:, None]
     region = (o[None, :] <= 0) & (o[None, :] > edge + 6)
     if region.sum() < 50:
         return True
     hp = np.abs(band - cv2.GaussianBlur(band, (0, 0), 2.0)).max(axis=2)
     texture = float(hp[region].mean())
-    colour = np.median(band[region], axis=0)
-    return texture < LID_TEXTURE and float(np.abs(colour - lid_colour).max()) < 0.12
+    color = np.median(band[region], axis=0)
+    return texture < LID_TEXTURE and float(np.abs(color - lid_color).max()) < 0.12
 
 
 WEAR_DEPTH = 40         # px inspected inward from each paper edge
-WEAR_REF = (24, 37)     # depths whose colour stands for "the picture there"
+WEAR_REF = (24, 37)     # depths whose color stands for "the picture there"
 
 
 def edge_wear(img_blur, a, t, n, length, max_depth):
-    """Width (px) of a worn or discoloured band along one paper edge.
+    """Width (px) of a worn or discolored band along one paper edge.
 
     Worn edges, whitened folds, the white core of a cut edge and lid light
-    bleeding onto dark covers all shift the colour near the edge the same
+    bleeding onto dark covers all shift the color near the edge the same
     way along (almost) the whole side.  Picture that simply runs to the
     edge is sometimes lighter, sometimes darker there.  So a depth counts as
     worn when at least 75% of positions along the side differ from their
-    own colour further inside in one direction and hardly any in the other.
+    own color further inside in one direction and hardly any in the other.
     Wear is also strongest at the very edge and fades inward; a band of
     constant strength is a printed stripe or a picture feature running
     parallel to the edge, and is kept.
@@ -673,15 +673,15 @@ def _margin_edge(band, o, s, coef, length):
     return fit[0], fit[1], e
 
 
-def _cut_is_bright_lid(band, o, s, coef, lid_colour) -> bool:
+def _cut_is_bright_lid(band, o, s, coef, lid_color) -> bool:
     """The cut-away region is indistinguishable from bright, even lid (as
     opposed to a darker, shaded part of the lid)."""
     edge = np.polyval(coef, s)[:, None]
     region = (o[None, :] <= 0) & (o[None, :] > edge + 6)
     if region.sum() < 50:
         return False
-    colour = np.median(band[region], axis=0)
-    return float(np.abs(colour - lid_colour).max()) < 0.02
+    color = np.median(band[region], axis=0)
+    return float(np.abs(color - lid_color).max()) < 0.02
 
 
 def _robust_poly(x, y, basis, iters=6, scale=1.0):
@@ -823,7 +823,7 @@ def _foreign_strip(img_blur, corners, dpi, notes, fixed=(False,) * 4, moved=None
     """Crop a strip of something else showing along one side only.
 
     A booklet, tray card or obi lying under the jacket and sticking out
-    past one edge shows as a band right at that edge whose colour has
+    past one edge shows as a band right at that edge whose color has
     nothing to do with the artwork next to it, ending in a sharp step to
     the artwork.  When exactly one side has such a band (0.4-3 mm wide) and
     the opposite side has none - a printed frame or border would show on
@@ -843,7 +843,7 @@ def _foreign_strip(img_blur, corners, dpi, notes, fixed=(False,) * 4, moved=None
         t, n, length = _side_frame(a, b, center)
         _, _, band = _sample_band(img_blur, a, t, n, length, 0, step=6.0, margin=0.1,
                                   inner=int(10 * px))
-        prof = np.median(band, axis=0)                     # colour by depth
+        prof = np.median(band, axis=0)                     # color by depth
         edge_col[i] = np.median(prof[e0:int(1 * px)], axis=0)
         art = np.median(prof[int(3.5 * px):int(9 * px)], axis=0)
         d = np.abs(prof - art).max(axis=1)
@@ -854,7 +854,7 @@ def _foreign_strip(img_blur, corners, dpi, notes, fixed=(False,) * 4, moved=None
             after = d[x + 2:x + int(0.5 * px)]
             if (float(inside.mean()) >= 0.3 and float(inside.min()) >= 0.15
                     and float(np.median(after)) <= min(0.12, 0.35 * float(inside.mean()))):
-                # past the step: where the colour has settled at the artwork's
+                # past the step: where the color has settled at the artwork's
                 low = np.flatnonzero(d[x:x + int(0.5 * px)] < max(0.06, 0.25 * float(inside.mean())))
                 best = x + (int(low[0]) if low.size else 0) + 1
                 break
@@ -886,7 +886,7 @@ def _foreign_strip(img_blur, corners, dpi, notes, fixed=(False,) * 4, moved=None
     if fixed[i] or strip[(i + 2) % 4] > 0:
         return corners
     if np.abs(edge_col[(i + 2) % 4] - band_col[i]).max() < 0.10:
-        return corners                    # same colour at the opposite edge: a frame
+        return corners                    # same color at the opposite edge: a frame
     t, n, length = _side_frame(c[i], c[(i + 1) % 4], center)
     dlt = float(strip[i])
     c[i] = c[i] - n * dlt
@@ -927,7 +927,7 @@ def _white_margins(img_blur, corners, dpi, notes, fixed=(False,) * 4, lid=None, 
         bands.append(band)
     pix = np.concatenate([bd.reshape(-1, 3) for bd in bands])
     lum_all = luminance(pix[None])[0]
-    paper = np.median(pix[lum_all >= np.percentile(lum_all, 98)], axis=0)   # border colour
+    paper = np.median(pix[lum_all >= np.percentile(lum_all, 98)], axis=0)   # border color
     white = float(luminance(paper[None, None])[0, 0])
     if white < 0.75:
         return corners                                    # no white paper here
@@ -948,7 +948,7 @@ def _white_margins(img_blur, corners, dpi, notes, fixed=(False,) * 4, lid=None, 
     flush = np.zeros(4, bool)
     e0 = max(2, int(0.25 * px))                           # shaded paper edge itself
     for i in range(4):
-        prof = np.median(bands[i], axis=0)                # colour by depth, (depth+1, 3)
+        prof = np.median(bands[i], axis=0)                # color by depth, (depth+1, 3)
         art = np.median(prof[int(9 * px):], axis=0)       # artwork, well inside
         v = art - paper
         vv = float((v * v).sum())
@@ -979,7 +979,7 @@ def _white_margins(img_blur, corners, dpi, notes, fixed=(False,) * 4, lid=None, 
                 if _DEBUG_MARGINS:
                     print("  narrow side", i, "w", mw, "grain", round(grain, 4))
                 if grain < 0.04:
-                    narrow[i] = mw            # clearly white against strong colour
+                    narrow[i] = mw            # clearly white against strong color
     if _DEBUG_MARGINS:
         print("white", round(white, 3), "flush", flush.tolist(), "margin", np.round(margin).tolist(),
               "narrow", np.round(narrow).tolist())
@@ -1053,7 +1053,7 @@ RIM_MAX = 45      # px: thin rims outside the print are always cropped off
 UNDER_MAX = 85    # px: wider bands only when clearly a separate object
 
 
-def _under_element(img_blur, a, t, n, length, lid_colour):
+def _under_element(img_blur, a, t, n, length, lid_color):
     """Width of a band to crop off between this side's edge and the print.
 
     The cleanest crop follows the edge of the printed area.  Outside it,
@@ -1094,7 +1094,7 @@ def _under_element(img_blur, a, t, n, length, lid_colour):
     vals = band[region]
     lum = float(np.median(vals.mean(axis=1)))
     chroma = float(np.median(vals.max(axis=1) - vals.min(axis=1)))
-    white = lum > float(lid_colour.mean()) - 0.06
+    white = lum > float(lid_color.mean()) - 0.06
     spread = float(np.percentile(width, 90) - np.percentile(width, 10))
     separate = spread >= 4.0             # not parallel: a different object
     if w <= RIM_MAX:
@@ -1102,7 +1102,7 @@ def _under_element(img_blur, a, t, n, length, lid_colour):
             return w if w <= 15 else 0.0                   # cut card core / paper margin
         if w <= 20 or chroma < 0.06 or separate:           # shadow line / something underneath
             return w
-        return 0.0                                         # coloured, parallel: printed border
+        return 0.0                                         # colored, parallel: printed border
     if white or not separate:                              # paper margin / printed border
         return 0.0
     return w
@@ -1370,7 +1370,7 @@ def detect_cover(img: np.ndarray, fit_bow: bool = False, dpi: float | None = Non
                 bow[i] = 0.0
 
     # Trim: remove the anti-aliased edge, typical inward nicks and a worn or
-    # discoloured band along the edge. Order l,t,r,b.
+    # discolored band along the edge. Order l,t,r,b.
     trims = []
     worn = []
     max_wear = int(min(18, 0.008 * min(side_len)))
@@ -1393,7 +1393,7 @@ def detect_cover(img: np.ndarray, fit_bow: bool = False, dpi: float | None = Non
                 worn.append(f"{SIDE_NAMES[i]} {width} px ({kind})")
         trims.append(trim)
     if worn:
-        det.notes.append("Worn / discoloured paper edge trimmed: " + ", ".join(worn) + ".")
+        det.notes.append("Worn / discolored paper edge trimmed: " + ", ".join(worn) + ".")
     det.trim = [trims[3], trims[0], trims[1], trims[2]]
 
     top = corners[1] - corners[0]

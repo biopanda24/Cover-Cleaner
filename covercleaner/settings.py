@@ -104,7 +104,7 @@ class AppSettings:
     jobs: int = 0                 # scans processed at once in a batch; 0 = automatic
     fallback_dpi: float = 600.0   # assumed when a scan stores none; 0 = none
     # Auto
-    flat_cleaner: bool = False    # Experimental: flat colour cleanup when flat areas are found
+    flat_cleaner: bool = False    # Experimental: flat color cleanup when flat areas are found
     rules: AutoRules = field(default_factory=AutoRules)
     # updates
     check_updates: bool = True    # look for a new version when the program starts
