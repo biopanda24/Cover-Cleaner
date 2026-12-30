@@ -3,6 +3,12 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.13.3 - 2026-12-30
+
+- Build servers only: the release workflow uses the Node 24 versions of
+  the upload and release steps (upload-artifact v7, action-gh-release
+  v3), as GitHub is retiring Node 20. Nothing changes in the program.
+
 ## 0.13.2 - 2026-12-30
 
 0.13.0 and 0.13.1 were tagged but not released (their tests failed on the
