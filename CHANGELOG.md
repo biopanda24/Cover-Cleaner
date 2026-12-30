@@ -3,7 +3,16 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
-## 0.13.0 - 2026-12-30
+## 0.13.1 - 2026-12-30
+
+0.13.0 was tagged but not released (its tests failed on the build
+servers); this release includes it.
+
+- Fixed: on macOS, the room for panning past the edges could come out a
+  few pixels larger than half the window.
+- The Linux test machine installs the system graphics libraries Qt needs.
+
+### From 0.13.0
 
 - **Panning past the edges:** when zoomed in, the image can be panned until
   any edge or corner is in the middle of the window, instead of stopping

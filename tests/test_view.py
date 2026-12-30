@@ -24,13 +24,20 @@ def view(app):
     v = ImageView()
     v.resize(800, 600)
     v.show()
-    app.processEvents()
+    _settle()
     pix = QPixmap(W, H)
     pix.fill(QColor(128, 128, 128))
     v.set_image(pix, keep_view=False)
-    app.processEvents()
+    _settle()
     yield v
     v.close()
+
+
+def _settle():
+    """Let the event loop catch up, as it does in the editor (scroll bars
+    appear or go a little after the scroll range changes)."""
+    for _ in range(3):
+        QApplication.processEvents()
 
 
 def _at(view, x, y):
@@ -41,17 +48,17 @@ def _at(view, x, y):
 def test_fit_has_no_margin(view):
     assert view.sceneRect() == view._pix.boundingRect()
     view.actual_size()
-    QApplication.processEvents()
+    _settle()
     view._zoom(2.0, view.viewport().rect().center())
-    QApplication.processEvents()
+    _settle()
     view.fit()
-    QApplication.processEvents()
+    _settle()
     assert view.sceneRect() == view._pix.boundingRect()
 
 
 def test_every_edge_reaches_the_middle_of_the_window(view):
     view.actual_size()
-    QApplication.processEvents()
+    _settle()
     vp = view.viewport().rect()
     cx, cy = vp.width() / 2, vp.height() / 2
     h, v = view.horizontalScrollBar(), view.verticalScrollBar()
@@ -65,14 +72,14 @@ def test_every_edge_reaches_the_middle_of_the_window(view):
 
 def test_wheel_zoom_keeps_the_corner_under_the_mouse(view):
     view.actual_size()
-    QApplication.processEvents()
+    _settle()
     h, v = view.horizontalScrollBar(), view.verticalScrollBar()
     h.setValue(h.maximum()); v.setValue(v.maximum())
     x, y = _at(view, W, H)
     anchor = view.mapFromScene(QPointF(W, H))
     for _ in range(8):
         view._zoom(1.25, anchor)
-        QApplication.processEvents()
+        _settle()
     x2, y2 = _at(view, W, H)
     assert abs(x2 - x) <= 2 and abs(y2 - y) <= 2
 
@@ -84,7 +91,7 @@ def _mouse(kind, pos, button, buttons):
 
 def test_middle_drag_pans_with_the_brush_without_painting(view):
     view.actual_size()
-    QApplication.processEvents()
+    _settle()
     view.set_mode("brush")
     strokes = []
     view.strokeFinished.connect(strokes.append)

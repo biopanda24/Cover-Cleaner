@@ -38,6 +38,14 @@ jobs:
           uv pip install --python .venv --require-hashes -r requirements.lock
           uv pip install --python .venv pytest
 
+      # Qt's GUI module needs the system EGL/OpenGL libraries, which desktop
+      # Linux has but the runner image does not (tests/test_view.py)
+      - name: Qt system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
       - name: Tests
         shell: bash
         run: |
