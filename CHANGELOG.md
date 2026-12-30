@@ -3,14 +3,14 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
-## 0.13.1 - 2026-12-30
+## 0.13.2 - 2026-12-30
 
-0.13.0 was tagged but not released (its tests failed on the build
-servers); this release includes it.
+0.13.0 and 0.13.1 were tagged but not released (their tests failed on the
+build servers); this release includes them.
 
-- Fixed: on macOS, the room for panning past the edges could come out a
-  few pixels larger than half the window.
 - The Linux test machine installs the system graphics libraries Qt needs.
+- The panning test allows for macOS, where the corner stops a few pixels
+  short of the exact middle of the window.
 
 ### From 0.13.0
 

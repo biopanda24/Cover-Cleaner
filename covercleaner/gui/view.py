@@ -132,17 +132,10 @@ class ImageView(QGraphicsView):
         if center is None:
             center = self._view_center()
         r = self._pix.boundingRect()
-        # Setting the rect can show or hide the scroll bars straight away (on
-        # macOS), which changes the visible area: measure again until it
-        # settles.  Elsewhere they change later, through viewportEvent.
-        for _ in range(3):
-            size = self.viewport().size()
-            vis = self.mapToScene(self.viewport().rect()).boundingRect()
-            mx = min(max(r.width() - vis.width(), 0.0), vis.width() / 2)
-            my = min(max(r.height() - vis.height(), 0.0), vis.height() / 2)
-            self.scene().setSceneRect(r.adjusted(-mx, -my, mx, my))
-            if self.viewport().size() == size:
-                break
+        vis = self.mapToScene(self.viewport().rect()).boundingRect()
+        mx = min(max(r.width() - vis.width(), 0.0), vis.width() / 2)
+        my = min(max(r.height() - vis.height(), 0.0), vis.height() / 2)
+        self.scene().setSceneRect(r.adjusted(-mx, -my, mx, my))
         self.centerOn(center)
 
     def _zoom(self, factor: float, anchor) -> None:

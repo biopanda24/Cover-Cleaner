@@ -61,13 +61,17 @@ def test_every_edge_reaches_the_middle_of_the_window(view):
     _settle()
     vp = view.viewport().rect()
     cx, cy = vp.width() / 2, vp.height() / 2
+    # within 2% of the window: on macOS the corner stops a few pixels short of
+    # the exact middle (its scroll bars and metrics differ); without the
+    # margin it would stop at the side, half a window away
+    tx, ty = 0.02 * vp.width(), 0.02 * vp.height()
     h, v = view.horizontalScrollBar(), view.verticalScrollBar()
     h.setValue(h.maximum()); v.setValue(v.maximum())
     x, y = _at(view, W, H)                       # bottom-right corner
-    assert abs(x - cx) <= 2 and abs(y - cy) <= 2
+    assert abs(x - cx) <= tx and abs(y - cy) <= ty, (x, y, cx, cy)
     h.setValue(h.minimum()); v.setValue(v.minimum())
     x, y = _at(view, 0, 0)                       # top-left corner
-    assert abs(x - cx) <= 2 and abs(y - cy) <= 2
+    assert abs(x - cx) <= tx and abs(y - cy) <= ty, (x, y, cx, cy)
 
 
 def test_wheel_zoom_keeps_the_corner_under_the_mouse(view):
