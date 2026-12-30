@@ -37,6 +37,9 @@ anything fails, the previous version is put back.
 Drop scans or folders onto the window. **Auto** restores the current scan;
 from there:
 
+- Zoom with the mouse wheel and drag to pan; the middle mouse button pans
+  with any tool. When zoomed in, any edge can be pulled to the middle of
+  the window.
 - Every fix has an on/off box and sliders.
 - Fix the crop by dragging the corners in *Original + outline*, or with
   **Drag to crop**.

@@ -3,6 +3,19 @@
 Version numbers follow semantic versioning: the minor number goes up for
 new features, the patch number for fixes.
 
+## 0.13.0 - 2026-12-30
+
+- **Panning past the edges:** when zoomed in, the image can be panned until
+  any edge or corner is in the middle of the window, instead of stopping
+  against the side of the view, so work along the edges is no longer
+  squeezed into the frame. An image that fits the window stays centered.
+- Zooming with the mouse wheel keeps the point under the pointer in place,
+  also at the edges and corners.
+- **Middle-button panning** works with every tool (Heal, Protect, Eraser,
+  Pick, Drag to crop), so there is no need to switch back to move around.
+- Drag to crop can start in the gray area outside the picture; the box
+  stops at the image edge.
+
 ## 0.12.1 - 2026-12-06
 
 - The README is rewritten: shorter, covering installing, using the editor,
